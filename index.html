@@ -427,9 +427,9 @@ input[type="time"].input { -webkit-appearance: none; appearance: none; min-width
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js"></script>
-<script src="logic.js?v=202701012057"></script>
-<script src="store.js?v=202701012057"></script>
-<script src="share.js?v=202701012057"></script>
+<script src="logic.js?v=202701020049"></script>
+<script src="store.js?v=202701020049"></script>
+<script src="share.js?v=202701020049"></script>
 <script>
 const W = MJ.WINDS;
 const LS_KEY = 'mj-ledger-games';
@@ -1132,40 +1132,67 @@ async function makeShare() {
       name: teamLabel(r.teams[k]),
       net: r.teams[k].net,
       color: slot(color(k)),
-      wind: W[r.lineup.seats.findIndex((s) => s.members[0] === k)] || '',
       values: run[k],
     })).sort((a, b) => b.net - a.net);
 
     const people = r.order.map((n) => r.people[n]).filter((o) => o.hands).sort((a, b) => b.net - a.net);
 
-    // 亮點：都從算好的結果挑，並列就全部列出來，沒有資料的不寫
+    // 亮點：全部直接由 MJ.replay 與 MJ.versus 算出；並列最多列 2 個名字，更多寫「某人等 N 人」
     const notes = [];
-    const uniq = (list) => [...new Set(list)];
+    const fmtNames = (arr) => (arr.length <= 2 ? arr.join('、') : `${arr[0]}等 ${arr.length} 人`);
     const top = (k) => Math.max(0, ...people.map((p) => p[k]));
     const who = (k) => people.filter((p) => p[k] === top(k)).map((p) => p.name);
 
     const biggest = top('maxWin');
-    if (biggest) {
+    if (biggest > 0) {
       const kinds = { ron: '胡', tsumo: '自摸', triple: '胡' };
-      const hits = r.rows.flatMap((row) => [0, 1, 2, 3].filter((p) => row.delta[p] === biggest).map((p) => {
+      const hits = [];
+      const seen = new Set();
+      r.rows.forEach((row) => [0, 1, 2, 3].forEach((p) => {
+        if (row.delta[p] !== biggest) return;
         const h = row.hand;
+        const kind = kinds[h.type] || '胡';
         const tai = h.type === 'triple' ? (h.tais && h.tais[p]) || 0 : h.tai + selfExtra(g, h.type);
-        return `${row.names[p]} ${kinds[h.type]} ${tai} 台`;
+        const key = `${row.names[p]}|${kind}|${tai}`;
+        if (!seen.has(key)) { seen.add(key); hits.push({ name: row.names[p], kind, tai }); }
       }));
-      notes.push({ label: '最大一把', items: uniq(hits), value: money(biggest) });
+      const names = [...new Set(hits.map((x) => x.name))];
+      const subs = [...new Set(hits.map((x) => `${x.kind} ${x.tai} 台`))];
+      notes.push({
+        label: '最大一把',
+        value: money(biggest),
+        who: fmtNames(names),
+        sub: subs.length === 1 ? subs[0] : '',
+        tone: 'gain',
+      });
     }
-    if (top('deal')) notes.push({ label: '放槍最多', items: who('deal'), value: top('deal') + ' 次' });
+    if (top('deal') > 0) {
+      notes.push({ label: '放槍最多', value: `${top('deal')} 次`, who: fmtNames(who('deal')), sub: '', tone: 'loss' });
+    }
     const vs = MJ.versus([r]);
-    const pairs = Object.keys(vs).flatMap((a) => Object.keys(vs[a]).map((b) => ({ a, b, deal: vs[a][b].deal })));
+    const pairs = Object.keys(vs).flatMap((a) => Object.keys(vs[a]).filter((b) => a !== b).map((b) => ({ a, b, deal: vs[a][b].deal })));
     const mostPair = Math.max(0, ...pairs.map((p) => p.deal));
-    if (mostPair > 1) notes.push({ label: '最常放給', items: pairs.filter((p) => p.deal === mostPair).map((p) => `${p.a} 放給 ${p.b}`), value: mostPair + ' 次' });
-    if (top('maxStreak') > 1) notes.push({ label: '連莊最多', items: who('maxStreak'), value: '連 ' + top('maxStreak') });
-    if (r.pot) notes.push({ label: '東錢', items: [`每次自摸抽 ${g.settings.pot}`], value: '共 ' + r.pot.toLocaleString('en-US') });
+    if (mostPair > 1) {
+      const topPairs = pairs.filter((p) => p.deal === mostPair);
+      notes.push({
+        label: '最常放給',
+        value: `${mostPair} 次`,
+        who: `${topPairs[0].a} 放給 ${topPairs[0].b}`,
+        sub: topPairs.length > 1 ? `等 ${topPairs.length} 組` : '',
+        tone: 'loss',
+      });
+    }
+    if (top('maxStreak') > 1) {
+      notes.push({ label: '連莊最多', value: `連 ${top('maxStreak')}`, who: fmtNames(who('maxStreak')), sub: '', tone: 'neutral' });
+    } else if (notes.length < 3 && top('win') > 0) {
+      notes.push({ label: '胡牌最多', value: `${top('win')} 胡`, who: fmtNames(who('win')), sub: '', tone: 'gain' });
+    }
 
     const d = new Date(startOf(g));
     const blob = await MJShare.draw({
       title: `${d.getMonth() + 1}/${d.getDate()} ${g.location || '牌局'}`,
       sub: `${timeLabel(g)}，${g.endedAt ? '打了' : '目前'} ${g.hands.length} 把，底 ${g.settings.base}／台 ${g.settings.perTai}`,
+      pot: r.pot,
       teams, people, notes, money,
     });
     if (ui.share !== mine) return;
@@ -2315,7 +2342,7 @@ document.addEventListener('submit', (ev) => {
 });
 
 // 加到主畫面的 App 會一直用舊的網頁，打開或切回來時看一下網站上的版本，不同就重新載入
-const APP_VERSION = '202701012057';
+const APP_VERSION = '202701020049';
 async function checkUpdate() {
   try {
     const res = await fetch('./?check=' + Date.now(), { cache: 'no-store' });
