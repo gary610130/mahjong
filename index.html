@@ -289,6 +289,32 @@ input[type="time"].input { -webkit-appearance: none; appearance: none; min-width
   .recent { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; flex-wrap: wrap; align-content: flex-start; overflow: hidden; }
   .recent li { width: 100%; flex: none; }
 }
+/* 工具按鈕看起來矮一點，實際可點的範圍仍有 44px */
+.brand-side { display: inline-flex; align-items: center; gap: 8px; }
+.menu-btn { position: relative; font-family: var(--font-body); font-weight: 700; font-size: 0.8rem; letter-spacing: 0.02em; color: var(--ink); background: var(--surface-sub); border: 1px solid var(--line-strong); border-radius: 999px; padding: 2px 12px; }
+.menu-btn::after { content: ""; position: absolute; inset: -10px -6px; }
+.menu-btn[aria-current="page"] { background: var(--pick-bg); color: var(--pick-ink); border-color: var(--pick-bg); }
+.sync.bad { color: var(--loss); border-color: var(--loss); }
+.ask { background: var(--surface-sub); border: 1.5px solid var(--dealer); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; font-size: 0.88rem; }
+.dup { flex: none; color: var(--dealer); border: 1px solid currentColor; border-radius: 6px; padding: 0 5px; font-size: 0.72rem; font-weight: 700; }
+.more { justify-self: center; }
+.name-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.name-chips .chip { max-width: 11em; }
+.rules-line { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--surface-sub); border-radius: 10px; padding: 4px 4px 4px 12px; font-size: 0.86rem; }
+.rules-line .link { flex: none; }
+.pot-row { display: grid; grid-template-columns: minmax(0, 1fr) 7rem; gap: 10px; align-items: center; }
+.past { border-bottom: 1px solid var(--line); }
+.past-row { width: 100%; min-height: 52px; border: 0; background: transparent; padding: 6px 2px; text-align: left; display: grid; grid-template-columns: 3.2em minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.past-date { font-weight: 800; }
+.past-loc { padding-block: 3px; overflow: hidden;
+ text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 0.86rem; }
+.past-top { font-size: 0.9rem; font-weight: 600; white-space: nowrap; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; }
+.past-detail { display: grid; gap: 10px; padding: 2px 2px 14px; }
+.share-img { width: 100%; max-width: 24rem; height: auto; border-radius: 10px; border: 1px solid var(--line); justify-self: center; }
+.file-btn { position: relative; cursor: pointer; }
+.file-btn input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.trash-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; }
+.vs td.me { color: var(--line-strong); text-align: center; }
 @media (min-width: 900px) {
   .table-col { position: sticky; top: 76px; gap: 14px; }
   .seat { min-height: 112px; padding: 14px 16px; border-radius: 16px; gap: 4px; }
@@ -363,7 +389,8 @@ input[type="time"].input { -webkit-appearance: none; appearance: none; min-width
 
 <header class="bar">
   <div class="bar-in">
-    <div class="brand"><span>麻將帳本</span> <span class="sync" id="sync">讀取中</span></div>
+    <div class="brand"><span>麻將帳本</span> <span class="brand-side"><span class="sync" id="sync">讀取中</span>
+      <button type="button" class="menu-btn" id="menuBtn" data-act="tab" data-tab="tools">工具</button></span></div>
     <nav class="tabs" id="tabs" aria-label="分頁">
       <button type="button" data-tab="table">牌局</button>
       <button type="button" data-tab="log">紀錄</button>
@@ -376,7 +403,9 @@ input[type="time"].input { -webkit-appearance: none; appearance: none; min-width
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js"></script>
-<script src="logic.js?v=202610191929"></script>
+<script src="logic.js?v=202701011923"></script>
+<script src="store.js?v=202701012000"></script>
+<script src="share.js?v=202701012000"></script>
 <script>
 const W = MJ.WINDS;
 const LS_KEY = 'mj-ledger-games';
@@ -386,11 +415,15 @@ const ui = {
   tab: 'table', viewId: null, armed: null, flash: '', error: '', draft: null,
   entry: newEntry(), edit: null, seatPanel: null, filter: { loc: '', month: '' },
   rename: { from: '', to: '', error: '', done: '' },
+  undo: null, dupAsk: false, rulesOpen: false, allHands: false, histLimit: 10, openGame: null, vsBy: 'deal',
+  share: null, restore: null,
 };
+let docs = {}; // 資料庫裡的原始文件，games 和 trash 都是從它整理出來的
 let games = [];
+let trash = [];
 let mode = 'loading';
 let db = null;
-let notice = '';
+let writeError = '';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US');
@@ -487,7 +520,8 @@ function enterRoom(code) {
 async function boot() {
   if (!window.FIREBASE_CONFIG || !window.firebase) {
     mode = 'local';
-    try { games = JSON.parse(localStorage.getItem(LS_KEY) || '[]'); } catch (e) { games = []; }
+    localList().forEach(({ id, ...doc }) => { docs[id] = doc; });
+    rebuild();
     render();
     return;
   }
@@ -506,57 +540,149 @@ window.addEventListener('hashchange', () => {
   if (db && validRoom(h) && h !== room) enterRoom(h);
 });
 
+// 每支手機一個代號，用來分辨這一把是不是別的手機記的
+const DEVICE = (() => {
+  const make = () => Math.random().toString(36).slice(2, 10);
+  try {
+    const saved = localStorage.getItem('mj-device') || make();
+    localStorage.setItem('mj-device', saved);
+    return saved;
+  } catch (e) { return make(); }
+})();
+
+function rebuild() {
+  const all = Object.keys(docs).map((id) => MJStore.fromDoc(id, docs[id]));
+  games = all.filter((g) => !g.deletedAt);
+  trash = all.filter((g) => g.deletedAt).sort((a, b) => b.deletedAt - a.deletedAt);
+}
+
 let unsubscribe = null;
-function connect() {
+let retryTimer = null;
+let retryMs = 15000;
+function connect(isRetry) {
   if (unsubscribe) unsubscribe();
-  mode = 'loading';
-  render();
+  clearTimeout(retryTimer);
+  if (!isRetry) {
+    docs = {};
+    rebuild();
+    mode = 'loading';
+    render();
+  }
   unsubscribe = db.collection('rooms').doc(room).collection('games').onSnapshot({ includeMetadataChanges: true }, (snap) => {
-    const wasLoading = mode === 'loading';
+    const redraw = mode === 'loading' || mode === 'error';
     mode = snap.metadata.fromCache ? 'offline' : 'cloud';
     pending = snap.metadata.hasPendingWrites;
+    retryMs = 15000;
     // 只有同步狀態變了就只更新右上角，不重畫整頁，免得打字打到一半被打斷
-    if (!wasLoading && snap.docChanges().length === 0) { updateSync(); return; }
-    games = snap.docs.map((doc) => Object.assign({ id: doc.id }, clone(doc.data())));
+    if (!redraw && snap.docChanges().length === 0) { updateSync(); return; }
+    docs = {};
+    snap.docs.forEach((doc) => { docs[doc.id] = clone(doc.data()); });
+    rebuild();
+    if (ui.edit && !editingHand()) {
+      ui.edit = null;
+      ui.flash = '你正在改的那一把，已經被別的手機刪掉了';
+    }
     render();
   }, () => {
-    notice = '連不上資料庫。請確認網址是牌友傳給你的完整連結，再重新整理頁面。';
-    mode = 'cloud';
-    render();
+    const first = mode !== 'error';
+    mode = 'error';
+    retryTimer = setTimeout(reconnect, retryMs);
+    retryMs = Math.min(retryMs * 2, 120000);
+    if (first) render();
   });
 }
+function reconnect() {
+  if (mode === 'error') connect(true);
+}
+window.addEventListener('online', reconnect);
 
-function persistLocal() {
-  try { localStorage.setItem(LS_KEY, JSON.stringify(games)); } catch (e) { notice = '這台裝置無法儲存資料。'; }
+// 沒連上房間時，牌局先存在這支手機的瀏覽器
+function localList() {
+  try {
+    const list = JSON.parse(localStorage.getItem(LS_KEY) || '[]');
+    return list.filter(({ id, ...doc }) => id && MJStore.validDoc(doc));
+  } catch (e) { return []; }
+}
+function writeLocal(list) {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(list)); } catch (e) { writeError = '這台裝置無法儲存資料。'; }
+}
+// 之前沒連上時記在這支手機、還沒放進房間的牌局
+const leftovers = () => (mode === 'local' ? [] : localList().filter((g) => !docs[g.id] && !g.deletedAt));
+
+const gameRef = (id) => db.collection('rooms').doc(room).collection('games').doc(id);
+
+// 離線時寫入會先排隊，不用等它完成
+function track(promise) {
+  return promise.then(() => {
+    if (writeError) { writeError = ''; render(); }
+    return true;
+  }, () => {
+    writeError = '剛才的修改沒有存進去，請檢查內容後再做一次。';
+    render();
+    return false;
+  });
+}
+function changed() {
+  rebuild();
+  if (mode === 'local') writeLocal(Object.keys(docs).map((id) => Object.assign({ id }, docs[id])));
 }
 
-function writeFail() {
-  notice = '儲存失敗，請確認網路後再記一次。';
-  render();
+// 整場寫入：只用在開新的一場、放進房間和還原備份
+function putGame(id, doc) {
+  docs[id] = clone(doc);
+  changed();
+  return mode === 'local' ? Promise.resolve(true) : track(gameRef(id).set(docs[id]));
+}
+// 平常的修改都只更新那一格，不會動到別人剛記的東西
+function patchGame(id, patch) {
+  if (!docs[id]) return;
+  docs[id] = MJStore.applyPatch(docs[id], patch);
+  changed();
+  if (mode !== 'local') track(gameRef(id).update(patch));
+}
+function purgeGame(id) {
+  delete docs[id];
+  changed();
+  if (mode !== 'local') track(gameRef(id).delete());
 }
 
-function saveGame(g) {
-  const i = games.findIndex((x) => x.id === g.id);
-  if (i >= 0) games[i] = g; else games.push(g);
-  if (mode === 'local') { persistLocal(); return; }
-  const body = Object.assign({}, g);
-  delete body.id;
-  // 離線時寫入會先排隊，不用等它完成
-  db.collection('rooms').doc(room).collection('games').doc(g.id).set(body).catch(writeFail);
-}
-
-function removeGame(id) {
-  games = games.filter((g) => g.id !== id);
-  if (mode === 'local') { persistLocal(); return; }
-  db.collection('rooms').doc(room).collection('games').doc(id).delete().catch(writeFail);
+// 放進房間成功後才從這支手機清掉
+function importLeftovers() {
+  leftovers().forEach(({ id, ...doc }) => {
+    putGame(id, doc).then((ok) => { if (ok) writeLocal(localList().filter((g) => g.id !== id)); });
+  });
 }
 
 function updateSync() {
   const sync = document.getElementById('sync');
   sync.textContent = mode === 'local' ? '只存在本機'
-    : mode === 'loading' || mode === 'noroom' ? (mode === 'noroom' ? '尚未加入房間' : '讀取中')
+    : mode === 'noroom' ? '尚未加入房間'
+    : mode === 'loading' ? '讀取中'
+    : mode === 'error' ? '連線失敗'
     : mode === 'offline' ? '離線中（會自動補傳）'
     : pending ? '同步中…' : '已同步';
+  sync.classList.toggle('bad', mode === 'error');
+}
+
+function noticesHtml() {
+  let html = '';
+  if (writeError) html += `<div class="notice" role="alert">${esc(writeError)}</div>`;
+  if (mode === 'error') {
+    html += `<div class="notice" role="alert">連不上房間，會自動再試。如果一直連不上，請確認網址是牌友傳給你的完整連結。
+      <button type="button" class="link" data-act="reconnect">馬上再試</button></div>`;
+  }
+  if (mode === 'local') {
+    html += `<div class="notice">${window.FIREBASE_CONFIG
+      ? '現在沒連上房間，記的牌局先存在這支手機。有網路後重新整理，就可以放進房間。'
+      : '本機離線模式：資料儲存在這台裝置的瀏覽器裡。'}</div>`;
+  }
+  const left = mode === 'cloud' || mode === 'offline' ? leftovers() : [];
+  if (left.length) {
+    const what = left.map((g) => `${dateLabel(startOf(g))}（${MJStore.fromDoc(g.id, g).hands.length} 把）`).join('、');
+    html += `<div class="ask" role="status"><span>這支手機有 ${left.length} 場沒連上房間時記的牌局：${what}。要放進這個房間嗎？</span>
+      <div class="row-actions"><button type="button" class="ghost" data-act="importLocal">放進房間</button>${armBtn('dropLocal', '不要了，刪掉')}</div></div>`;
+  }
+  return html;
 }
 
 function viewLanding() {
@@ -581,35 +707,37 @@ function sharePanel() {
   </section>`;
 }
 
-// 舊牌局只有 players，第一次改座位時轉成 lineups
-function withLineups(g) {
-  const ng = clone(g);
-  if (!ng.lineups) ng.lineups = clone(MJ.lineupsOf(g));
-  return ng;
-}
-
 // ---------- 畫面 ----------
 function render() {
   const act = document.activeElement;
   const focusId = act && /INPUT|SELECT|TEXTAREA/.test(act.tagName) && act.id ? act.id : null;
+  // 用鍵盤操作時，重畫後要回到同一顆按鈕
+  const focusBtn = act && act.tagName === 'BUTTON' && $view.contains(act)
+    ? 'button' + Object.entries(act.dataset).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`).join('') : null;
   let selStart = null;
   let selEnd = null;
   if (focusId) {
     try { selStart = act.selectionStart; selEnd = act.selectionEnd; } catch (e) { /* time/number 等不支援游標的欄位略過 */ }
   }
-  document.querySelectorAll('#tabs button').forEach((b) => {
+  document.querySelectorAll('#tabs button, #menuBtn').forEach((b) => {
     if (b.dataset.tab === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
   updateSync();
   if (mode === 'loading') { $view.innerHTML = '<p class="empty">正在讀取牌局…</p>'; return; }
   if (mode === 'noroom') $view.innerHTML = viewLanding();
   else {
-    let html = notice ? `<div class="notice" role="status">${esc(notice)}</div>` : '';
-    if (mode === 'local' && !notice) html += '<div class="notice">本機離線模式：資料儲存在這台裝置的瀏覽器裡。</div>';
-    if (ui.tab === 'table') html += viewTable();
+    let html = noticesHtml();
+    // 連不上又沒有任何資料時，不要讓人以為帳本是空的
+    if (mode === 'error' && !Object.keys(docs).length) html += '';
+    else if (ui.tab === 'table') html += viewTable();
     else if (ui.tab === 'log') html += viewLog();
+    else if (ui.tab === 'tools') html += viewTools();
     else html += viewHistory();
     $view.innerHTML = html;
+  }
+  if (focusBtn) {
+    const next = $view.querySelector(focusBtn);
+    if (next) next.focus({ preventScroll: true });
   }
   if (focusId) {
     const next = document.getElementById(focusId);
@@ -660,10 +788,10 @@ function pickedLine(e, names) {
   if (e.type === 'draw') return '<div class="picked">流局<span class="hint">，直接記錄就好</span></div>';
   if (e.type === 'triple') {
     return e.loser == null
-      ? '<div class="picked hint">一炮三響：點上面的卡片選誰放槍</div>'
+      ? '<div class="picked hint">一炮三響：點座位卡選誰放槍</div>'
       : `<div class="picked">${esc(names[e.loser])} 放槍（一炮三響）</div>`;
   }
-  if (e.winner == null) return `<div class="picked hint">點上面的卡片選誰${e.type === 'tsumo' ? '自摸' : '胡牌'}</div>`;
+  if (e.winner == null) return `<div class="picked hint">點座位卡選誰${e.type === 'tsumo' ? '自摸' : '胡牌'}</div>`;
   if (e.type === 'tsumo') return `<div class="picked">${esc(names[e.winner])} 自摸</div>`;
   if (e.loser == null) return `<div class="picked">${esc(names[e.winner])} 胡<span class="hint">，再點放槍的人</span></div>`;
   return `<div class="picked">${esc(names[e.winner])} 胡 ${esc(names[e.loser])} <button type="button" class="link" data-act="swapPick" data-scope="entry">⇄ 對調</button></div>`;
@@ -706,11 +834,12 @@ function previewHtml(g, st, hand, names, curType) {
       <small>底 ${g.settings.base} + ${tai + x.selfTai + x.extra} 台 × ${g.settings.perTai}${note ? '（含' + note + '）' : ''}</small></div>
       <div class="num"><b>${x.amt.toLocaleString('en-US')}</b></div></div>`;
   }).join('');
-  const total = res.pays.reduce((a, x) => a + x.amt, 0);
+  const total = res.pays.reduce((a, x) => a + x.amt, 0) - res.pot;
+  const potLine = res.pot ? `<div class="pay"><div>抽東錢</div><div class="num"><b>−${res.pot.toLocaleString('en-US')}</b></div></div>` : '';
   const sum = res.pays.length > 1
     ? hand.type === 'triple'
       ? `<div class="pay pay-sum"><div>${esc(names[hand.loser])} 共付</div><div class="num loss"><b>${total.toLocaleString('en-US')}</b></div></div>`
-      : `<div class="pay pay-sum"><div>${esc(names[hand.winner])} 共收</div><div class="num gain"><b>${total.toLocaleString('en-US')}</b></div></div>`
+      : `${potLine}<div class="pay pay-sum"><div>${esc(names[hand.winner])} 共收</div><div class="num ${cls(total)}"><b>${total < 0 ? '−' : ''}${Math.abs(total).toLocaleString('en-US')}</b></div></div>`
     : '';
   return `<div class="preview">${lines}${sum}</div>`;
 }
@@ -759,6 +888,23 @@ function handForm(scope, e, g, st, names) {
     ${taiRows}`;
 }
 
+// 操作結果的提示，後面可以接「改這把」或「復原」
+function flashHtml(g) {
+  if (!ui.flash) return '';
+  const last = g && g.hands[g.hands.length - 1];
+  const extra = ui.undo ? ' <button type="button" class="link" data-act="undo">復原</button>'
+    : ui.tab === 'table' && last && /^已記錄/.test(ui.flash) ? ` <button type="button" class="link" data-act="edit" data-id="${last.id}" data-from="table">改這把</button>` : '';
+  return `<div class="flash" role="status">${esc(ui.flash)}${extra}</div>`;
+}
+
+// 別的手機剛記過一把時先問，避免兩個人把同一把記兩次
+function dupAskHtml(g, names) {
+  const last = g.hands[g.hands.length - 1];
+  return `<div class="ask" role="alert"><span>別的手機剛記了第 ${g.hands.length} 把：<b>${handText(names, last, g)}</b>。你要記的是同一把嗎？</span>
+    <div class="row-actions"><button type="button" class="ghost" data-act="dupSkip">同一把，不用記</button>
+      <button type="button" class="ghost" data-act="recordAnyway">另一把，照樣記錄</button></div></div>`;
+}
+
 function viewTable() {
   const g = activeGame();
   if (!g) return viewSetup();
@@ -768,13 +914,15 @@ function viewTable() {
   const hand = handFrom(ui.entry);
   const seats = [0, 1, 2, 3].map((p) => seatHtml(r, p)).join('');
   const s = g.settings;
-  const totalAmt = hand && hand.type !== 'draw' ? MJ.settleHand(st, hand, s).pays.reduce((a, x) => a + x.amt, 0) : 0;
+  const res = hand && MJ.settleHand(st, hand, s);
+  const totalAmt = res ? res.pays.reduce((a, x) => a + x.amt, 0) - res.pot : 0;
   const recLabel = hand ? (hand.type === 'draw' ? '記錄流局' : `記錄這一把（$${totalAmt.toLocaleString('en-US')}）`) : '記錄這一把';
   const side = ui.seatPanel ? seatPanelHtml(g, r) : `<section class="panel" aria-label="記一把">
       <h2>記一把</h2>
       ${handForm('entry', ui.entry, g, st, names)}
-      <button type="button" class="primary num" data-act="record"${hand ? '' : ' disabled'}>${recLabel}</button>
-      ${ui.flash ? `<div class="flash" role="status">${esc(ui.flash)}${/^已記錄/.test(ui.flash) && g.hands.length ? ` <button type="button" class="link" data-act="edit" data-i="${g.hands.length - 1}" data-from="table">改這把</button>` : ''}</div>` : ''}
+      ${ui.dupAsk && hand && g.hands.length ? dupAskHtml(g, r.rows[r.rows.length - 1].names)
+        : `<button type="button" class="primary num" data-act="record"${hand ? '' : ' disabled'}>${recLabel}</button>`}
+      ${flashHtml(g)}
     </section>`;
   const done = MJ.totalRotation(g);
   return `<div class="play">
@@ -797,6 +945,7 @@ function viewTable() {
         <span>自摸加台：<b>${s.tsumoTai !== false ? '開' : '關'}</b></span>
         <span>莊家台：<b>${s.dealerTai ? '開' : '關'}</b></span>
         <span>流局連莊：<b>${s.drawStreak ? '加 1' : '不加'}</b></span>
+        ${s.pot ? `<span>東錢：<b>每次自摸 ${s.pot}，已抽 ${r.pot.toLocaleString('en-US')}</b></span>` : ''}
         ${g.location ? `<span>地點：<b>${esc(g.location)}</b></span>` : ''}
       </div>
     </div>
@@ -839,11 +988,14 @@ function seatPanelHtml(g, r) {
 function recentHtml(g, r) {
   if (!r.rows.length) return '';
   const items = r.rows.slice(-5).reverse().map((row) =>
-    `<li><button type="button" data-act="edit" data-i="${row.index}" data-from="table">
-      <span class="recent-no num">${row.no}</span><span class="recent-what">${handText(row.names, row.hand, g)}</span><span class="recent-edit">修改</span></button></li>`).join('');
+    `<li><button type="button" data-act="edit" data-id="${row.hand.id}" data-from="table">
+      <span class="recent-no num">${row.no}</span><span class="recent-what">${handText(row.names, row.hand, g)}</span>${dupTag(r, row)}<span class="recent-edit">修改</span></button></li>`).join('');
   // 開頭放一個零高度的項目，連第一把都放不下時它也會整列換到看不到的第二欄
   return `<ol class="recent" aria-label="最近幾把"><li class="recent-pad" aria-hidden="true"></li>${items}</ol>`;
 }
+
+const dupTag = (r, row) => (row.index && MJStore.looksDuplicate(r.rows[row.index - 1].hand, row.hand)
+  ? '<span class="dup" title="兩支手機在幾分鐘內各記了一把一樣的">可能重複</span>' : '');
 
 function handText(names, h, g) {
   const n = (p) => esc(names[p]);
@@ -876,7 +1028,7 @@ function changeText(r, c) {
   return '換手：' + (diff.join('；') || '座位不變');
 }
 
-// ---------- 結算：照位子（隊伍）算錢，再算出最少次數的付款 ----------
+// ---------- 結算：照位子（隊伍）算錢 ----------
 const teamLabel = (t) => t.members.join('／');
 const settleTeamHtml = (t) => t.members.map((m, i) => `<span>${esc(m)}${i < t.members.length - 1 ? '／' : ''}</span>`).join('<wbr>');
 const teamsOf = (r) => Object.values(r.teams).filter((t) => t.net || r.lineup.seats.some((s) => s.members[0] === t.id));
@@ -886,7 +1038,84 @@ function settlementHtml(r) {
   const cards = teams.map((t) => `<div class="settle-card"><span class="settle-name">${settleTeamHtml(t)}</span>
     <b class="num ${t.net ? cls(t.net) : 'zero'}">${t.net ? money(t.net) : '±0'}</b></div>`).join('');
   return `<h3>結算（每個位子）</h3>
-    <div class="settle-cards">${cards}</div>`;
+    <div class="settle-cards">${cards}</div>
+    ${r.pot ? `<div class="hint">東錢共 <b class="num">${r.pot.toLocaleString('en-US')}</b> 元，已從自摸的人扣掉，所以四家加起來會少這筆。</div>` : ''}`;
+}
+
+// 這一把的輸贏；自摸時三家付一樣多就併成一項
+function deltasHtml(row) {
+  const one = (label, n) => `<span>${label} <b class="num ${cls(n)}">${money(n)}</b></span>`;
+  const w = row.hand.winner;
+  const amts = row.pays.map((x) => x.amt);
+  const pot = row.pot ? `<span>東錢 <b class="num">${row.pot.toLocaleString('en-US')}</b></span>` : '';
+  if (row.hand.type === 'tsumo' && amts.every((a) => a === amts[0])) {
+    return one(esc(row.names[w]), row.delta[w]) + one('三家各', -amts[0]) + pot;
+  }
+  return [0, 1, 2, 3].filter((p) => row.delta[p]).map((p) => one(esc(row.names[p]), row.delta[p])).join('') + pot;
+}
+
+function editingHand() {
+  const g = viewedGame();
+  return (ui.edit && g && g.id === ui.edit.gid && g.hands.find((h) => h.id === ui.edit.id)) || null;
+}
+
+const HANDS_SHOWN = 12;
+
+function shareHtml(g) {
+  const s = ui.share && ui.share.gid === g.id ? ui.share : null;
+  if (!s) return '<div class="row-actions"><button type="button" class="ghost" data-act="makeShare">分享戰績圖</button></div>';
+  if (s.busy) return '<div class="hint" role="status">正在產生圖片…</div>';
+  if (s.error) return `<p class="error" role="alert">${esc(s.error)}</p><div class="row-actions"><button type="button" class="ghost" data-act="makeShare">再試一次</button></div>`;
+  return `<img class="share-img" src="${s.url}" alt="${esc(s.alt)}">
+    <div class="row-actions">${s.canShare ? '<button type="button" class="ghost" data-act="sendShare">傳給朋友</button>' : ''}
+      <button type="button" class="ghost" data-act="saveShare">下載圖片</button>
+      <button type="button" class="link" data-act="closeShare">收起</button></div>`;
+}
+
+function clearShare() {
+  if (ui.share && ui.share.url) URL.revokeObjectURL(ui.share.url);
+  ui.share = null;
+}
+
+async function makeShare() {
+  const g = viewedGame();
+  if (!g) return;
+  clearShare();
+  const mine = { gid: g.id, busy: true };
+  ui.share = mine;
+  render();
+  try {
+    const r = MJ.replay(g);
+    const color = gameColorOf(r);
+    const { keys, run } = gameRun(g, r, true);
+    const slot = (c) => { const m = c.match(/--s(\d)/); return m ? MJShare.colors[m[1] - 1] : '#525e58'; };
+    const teams = keys.map((k) => ({ name: teamLabel(r.teams[k]), net: r.teams[k].net, color: slot(color(k)), values: run[k] })).sort((a, b) => b.net - a.net);
+    const d = new Date(startOf(g));
+    const blob = await MJShare.draw({
+      title: `${d.getMonth() + 1}/${d.getDate()} 牌局${g.location ? ' · ' + g.location : ''}`,
+      sub: `${timeLabel(g)} · ${g.hands.length} 把${g.endedAt ? '' : ' · 還在打'}`,
+      teams, money, pot: r.pot,
+      people: r.order.map((n) => r.people[n]).filter((o) => o.hands).sort((a, b) => b.win - a.win),
+    });
+    if (ui.share !== mine) return;
+    const file = new File([blob], `麻將戰績-${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}.png`, { type: 'image/png' });
+    ui.share = { gid: g.id, file, url: URL.createObjectURL(blob), alt: '戰績圖：' + teams.map((t) => t.name + ' ' + money(t.net)).join('、'),
+      canShare: !!(navigator.canShare && navigator.canShare({ files: [file] })) };
+  } catch (e) {
+    if (ui.share !== mine) return;
+    ui.share = { gid: g.id, error: '圖片產生失敗。' };
+  }
+  render();
+}
+
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
 function viewLog() {
@@ -912,23 +1141,23 @@ function viewLog() {
 
   // 每一把的列表，新的在上面；換手或重新抽位子的地方插一行說明
   const items = [];
-  r.rows.forEach((row) => {
+  const firstShown = ui.allHands ? 0 : Math.max(0, r.rows.length - HANDS_SHOWN);
+  r.rows.slice(firstShown).forEach((row) => {
     r.changes.filter((c) => c.at === row.index).forEach((c) => items.push(`<li class="marker">第 ${row.no} 把開始　${changeText(r, c)}</li>`));
-    const deltas = [0, 1, 2, 3].filter((p) => row.delta[p]).map((p) =>
-      `<span>${esc(row.names[p])} <b class="num ${cls(row.delta[p])}">${money(row.delta[p])}</b></span>`).join('');
-    const editing = ui.edit && ui.edit.index === row.index;
+    const deltas = deltasHtml(row);
+    const editing = ui.edit && ui.edit.id === row.hand.id;
     items.push(`<li class="hand${editing ? ' current' : ''}"><div class="hand-no num">${row.no}</div>
-      <div><div class="hand-what">${handText(row.names, row.hand, g)}</div>
+      <div><div class="hand-what">${handText(row.names, row.hand, g)} ${dupTag(r, row)}</div>
       <div class="hand-meta">${row.hand.t ? clock(row.hand.t) + ' · ' : ''}${MJ.roundLabel(row.before.rotation)} · 莊 ${esc(row.names[row.before.dealer])}${row.before.streak ? ' 連' + row.before.streak : ''}</div></div>
-      <button type="button" class="ghost small" data-act="edit" data-i="${row.index}">修改</button>
+      <button type="button" class="link" data-act="edit" data-id="${row.hand.id}" aria-label="修改第 ${row.no} 把">修改</button>
       ${deltas ? `<div class="hand-deltas">${deltas}</div>` : ''}</li>`);
   });
   r.changes.filter((c) => c.at >= r.rows.length).forEach((c) => items.push(`<li class="marker">下一把開始　${changeText(r, c)}</li>`));
   const list = items.reverse().join('');
 
   let editPanel = '';
-  if (ui.edit && g.hands[ui.edit.index]) {
-    const row = r.rows[ui.edit.index];
+  if (editingHand()) {
+    const row = r.rows.find((x) => x.hand.id === ui.edit.id);
     const hand = handFrom(ui.edit);
     editPanel = `<section class="panel editing" id="editPanel" aria-label="修改這一把">
       <h2>修改第 ${row.no} 把</h2>
@@ -940,9 +1169,13 @@ function viewLog() {
   }
 
   const live = !g.endedAt;
-  const actions = live
-    ? `<div class="row-actions">${armBtn('end', '結束這場')}</div>`
-    : `<div class="row-actions"><button type="button" class="ghost" data-act="tab" data-tab="history">回戰績</button></div>`;
+  // 「結束這場」放在整頁最下面，免得看紀錄時誤按
+  const ending = live
+    ? `<section class="panel"><div class="row-actions">${armBtn('end', '結束這場')}<span class="hint">結束後還是可以按「繼續這場」接著打。</span></div></section>` : '';
+  const actions = live ? ''
+    : `<div class="row-actions"><button type="button" class="ghost" data-act="tab" data-tab="history">回戰績</button>
+        <button type="button" class="ghost" data-act="reopen">繼續這場</button></div>
+      ${ui.error ? `<p class="error" role="alert">${esc(ui.error)}</p>` : ''}`;
   const chart = gameChart(g, r, gColor);
   return `<div class="log-grid">
       <section class="panel">
@@ -954,9 +1187,10 @@ function viewLog() {
           <button type="button" class="ghost" data-act="saveLoc">儲存</button></div>
         ${locList()}` : `<div class="meta-row"><span>${g.location ? esc(g.location) : '<span class="hint">還沒填地點</span>'} · <span class="num">${clock(startOf(g))}</span> 開打</span>
           <button type="button" class="link" data-act="editMeta">編輯</button></div>`}
-        ${ui.flash && ui.tab === 'log' ? `<div class="flash" role="status">${esc(ui.flash)}</div>` : ''}
-        <div class="hint">底 ${s.base}／每台 ${s.perTai} · 自摸加台${s.tsumoTai !== false ? '開' : '關'} · 莊家台${s.dealerTai ? '開' : '關'} · 流局${s.drawStreak ? '加連莊' : '不加連莊'}</div>
+        ${flashHtml(g)}
+        <div class="hint">底 ${s.base}／每台 ${s.perTai} · 自摸加台${s.tsumoTai !== false ? '開' : '關'} · 莊家台${s.dealerTai ? '開' : '關'} · 流局${s.drawStreak ? '加連莊' : '不加連莊'}${s.pot ? ` · 東錢每次自摸 ${s.pot}` : ''}</div>
         ${settle}
+        ${g.hands.length ? shareHtml(g) : ''}
         <h3>個人紀錄</h3>
         <div class="scroll"><table class="grid"><thead><tr><th>玩家</th><th>輸贏</th><th>把數</th><th>胡</th><th>自摸</th><th>放槍</th><th>平均台</th><th>單把最多贏</th><th>單把最多輸</th><th>最高連莊</th></tr></thead><tbody>${statRows}</tbody></table></div>
         <p class="hint">胡、自摸、放槍下面的小字是比例，分母是他有上桌的把數。表格可以左右滑。</p>
@@ -967,7 +1201,9 @@ function viewLog() {
     ${editPanel}
     <section class="panel"><h2>每一把</h2>
       ${list ? `<ol class="hands">${list}</ol>` : '<p class="hint">還沒有記錄。</p>'}
-    </section>`;
+      ${r.rows.length > HANDS_SHOWN ? `<button type="button" class="link more" data-act="allHands">${ui.allHands ? `只看最近 ${HANDS_SHOWN} 把` : `顯示全部 ${r.rows.length} 把`}</button>` : ''}
+    </section>
+    ${ending}`;
 }
 
 // ---------- 走勢圖 ----------
@@ -979,7 +1215,7 @@ const CH = { l: 52, t: 12, b: 28 };
 function chartWidth() {
   const v = document.getElementById('view');
   const cw = Math.min(v.clientWidth, 1200);
-  if (window.innerWidth >= 900 && (ui.tab === 'log' || ui.tab === 'history')) return Math.max(260, Math.round(cw * 0.45) - 54);
+  if (window.innerWidth >= 900) return Math.max(260, Math.round(cw * 0.45) - 54);
   return Math.max(260, cw - 32 - 34);
 }
 // 估文字寬度：中文字比英數寬
@@ -1085,11 +1321,8 @@ window.addEventListener('resize', () => {
   if (svg) showTip(svg, ev.clientX); else hideTips();
 }));
 
-// 單場走勢：可以看每個位子（隊伍）或每個人
-function gameChart(g, r, gColor) {
-  if (g.hands.length < 1) return '';
-  const color = gColor || gameColorOf(r);
-  const byTeam = ui.chartBy !== 'person';
+// 每打完一把的累計輸贏，照位子（隊伍）或照個人
+function gameRun(g, r, byTeam) {
   const lineups = MJ.lineupsOf(g);
   const keys = byTeam ? teamsOf(r).map((t) => t.id) : r.order.filter((n) => r.people[n].hands);
   const run = {};
@@ -1102,6 +1335,15 @@ function gameChart(g, r, gColor) {
     });
     keys.forEach((k) => { run[k].push(run[k][run[k].length - 1] + (step[k] || 0)); });
   });
+  return { keys, run };
+}
+
+// 單場走勢：可以看每個位子（隊伍）或每個人
+function gameChart(g, r, gColor) {
+  if (g.hands.length < 1) return '';
+  const color = gColor || gameColorOf(r);
+  const byTeam = ui.chartBy !== 'person';
+  const { keys, run } = gameRun(g, r, byTeam);
   const labels = [{ short: '開始', long: '開始' }].concat(r.rows.map((row) => ({ short: String(row.no), long: `第 ${row.no} 把` })));
   const series = keys.map((k) => ({ name: byTeam ? teamLabel(r.teams[k]) : k, color: color(k), values: run[k] }));
   const btn = (v, label) => `<button type="button" data-act="chartBy" data-v="${v}" aria-pressed="${(ui.chartBy || 'team') === v}">${label}</button>`;
@@ -1111,6 +1353,38 @@ function gameChart(g, r, gColor) {
 // ---------- 戰績 ----------
 function filteredGames() {
   return games.filter((g) => (!ui.filter.loc || (g.location || '') === ui.filter.loc) && (!ui.filter.month || monthOf(g) === ui.filter.month));
+}
+
+// 對戰關係：誰放槍給誰幾次、誰從誰身上贏多少
+function versusHtml(reps, names) {
+  const vs = MJ.versus(reps.map(({ r }) => r));
+  const at = (a, b) => (vs[a] && vs[a][b]) || null;
+  const pairs = names.flatMap((a) => names.filter((b) => b !== a && at(a, b)).map((b) => Object.assign({ a, b }, at(a, b))));
+  if (!pairs.length) return '';
+  const byDeal = ui.vsBy === 'deal';
+  const val = (x) => (byDeal ? x.deal : x.net);
+  const max = Math.max(...pairs.map(val));
+  const top = pairs.filter((x) => max > 0 && val(x) === max).slice(0, 2);
+  const lead = top.map((x) => (byDeal
+    ? `${esc(x.a)} 放槍給 ${esc(x.b)} ${x.deal} 次（同桌 ${x.hands} 把）`
+    : `${esc(x.a)} 從 ${esc(x.b)} 身上贏了 ${x.net.toLocaleString('en-US')}（同桌 ${x.hands} 把）`)).join('；');
+  const scale = Math.max(1, ...pairs.map((x) => Math.abs(val(x))));
+  const cell = (a, b) => {
+    if (a === b) return '<td class="me">＼</td>';
+    const x = at(a, b);
+    if (!x) return '<td class="heat-none">—</td>';
+    const v = val(x);
+    const tone = byDeal || v < 0 ? '--loss' : '--gain';
+    const bg = v ? `background:color-mix(in srgb, var(${tone}) ${Math.round(8 + (Math.abs(v) / scale) * 48)}%, var(--surface))` : '';
+    return `<td class="num" style="${bg}">${byDeal ? v : v ? money(v) : '0'}</td>`;
+  };
+  const btn = (v, label) => `<button type="button" data-act="vsBy" data-v="${v}" aria-pressed="${ui.vsBy === v}">${label}</button>`;
+  return `<div class="seg seg-2">${btn('deal', '誰放槍給誰')}${btn('net', '誰贏誰')}</div>
+    ${lead ? `<p class="picked">最多：${lead}</p>` : ''}
+    <div class="scroll heat-wrap"><table class="heat vs">
+      <thead><tr><th class="heat-name">${byDeal ? '放槍＼胡牌' : '自己＼對手'}</th>${names.map((n) => `<th>${esc(n)}</th>`).join('')}</tr></thead>
+      <tbody>${names.map((a) => `<tr><th class="heat-name">${esc(a)}</th>${names.map((b) => cell(a, b)).join('')}</tr>`).join('')}</tbody></table></div>
+    <p class="hint">${byDeal ? '橫著看是他放槍給每個人幾次。' : '橫著看是他從每個人身上贏或輸多少，不含東錢。'}「—」是沒同桌過。</p>`;
 }
 
 function viewHistory() {
@@ -1196,17 +1470,23 @@ function viewHistory() {
       <td class="num gain">${o.maxWin ? money(o.maxWin) : '—'}</td><td class="num loss">${o.maxLoss ? money(o.maxLoss) : '—'}</td>
       <td class="num">${o.maxStreak ? '連' + o.maxStreak : '—'}</td></tr>`).join('');
 
-  const cards = fg.slice().reverse().map(({ id }) => {
-    const g = games.find((x) => x.id === id);
-    const r = MJ.replay(g);
+  // 每一場縮成一列，點開才看四家和按鈕
+  const cards = reps.slice().reverse().slice(0, ui.histLimit).map(({ g, r }) => {
+    const ranked = teamsOf(r).sort((a, b) => b.net - a.net);
+    const best = ranked[0];
+    const open = ui.openGame === g.id;
+    const row = `<button type="button" class="past-row" data-act="past" data-id="${g.id}" aria-expanded="${open}">
+        <span class="past-date num">${dateLabel(startOf(g))}</span>
+        <span class="past-loc">${g.endedAt ? '' : '<span class="status live">進行中</span> '}${g.location ? esc(g.location) + ' · ' : ''}${g.hands.length} 把</span>
+        <span class="past-top">${best && best.net > 0 ? `${esc(teamLabel(best))} <b class="num gain">${money(best.net)}</b>` : '<span class="hint">—</span>'}</span></button>`;
+    if (!open) return `<div class="past">${row}</div>`;
     const nets = teamsOf(r).sort((a, b) => b.net - a.net).map((t) =>
       `<span>${esc(teamLabel(t))} <b class="num ${cls(t.net)}">${money(t.net)}</b></span>`).join('');
-    return `<div class="game"><div class="game-head"><b>${dateLabel(startOf(g))} 牌局${g.location ? ' · ' + esc(g.location) : ''}</b>
-        <span class="status${g.endedAt ? '' : ' live'}">${g.endedAt ? '已結束' : '進行中'}</span></div>
-      <div class="hint num">${timeLabel(g)} · ${MJ.progressLabel(MJ.totalRotation(g))}（${g.hands.length} 把）</div>
+    return `<div class="past">${row}<div class="past-detail"><div class="hint num">${timeLabel(g)} · ${MJ.progressLabel(MJ.totalRotation(g))}（${g.hands.length} 把）</div>
       <div class="game-nets">${nets || '<span class="hint">還沒有記錄</span>'}</div>
-      <div class="row-actions"><button type="button" class="ghost" data-act="open" data-id="${g.id}">看紀錄</button>${armBtn('del:' + g.id, '刪除')}</div></div>`;
+      <div class="row-actions"><button type="button" class="ghost" data-act="open" data-id="${g.id}">看紀錄</button>${armBtn('del:' + g.id, '刪除')}</div></div></div>`;
   }).join('');
+  const versusTable = versusHtml(reps, list.map((o) => o.name));
 
   const scope = ui.filter.loc || ui.filter.month ? '（篩選後）' : '';
   return `${filters ? `<section class="panel">${filters}<div class="hint">${fg.length} 場符合</div></section>` : ''}
@@ -1219,11 +1499,36 @@ function viewHistory() {
       <div class="scroll"><table class="grid"><thead><tr><th>玩家</th><th>場</th><th>把數</th><th>胡牌率</th><th>自摸率</th><th>放槍率</th><th>平均台</th><th>單把最多贏</th><th>單把最多輸</th><th>最高連莊</th></tr></thead>
       <tbody>${statRows}</tbody></table></div>
       <p class="hint">把數是有上桌的把數；平均台是胡牌時的台數，含自摸那 1 台、不含連莊。</p></section>` : ''}
-    <section class="panel"><div class="game-head"><h2>每一場${scope}</h2>
+    ${versusTable ? `<section class="panel"><h2>對戰關係${scope}</h2>${versusTable}</section>` : ''}
+    <section class="panel"><h2>每一場${scope}</h2>
+      ${flashHtml(null)}
+      ${cards ? `<div>${cards}</div>` : '<p class="hint">沒有符合的牌局。</p>'}
+      ${fg.length > ui.histLimit ? `<button type="button" class="link more" data-act="morePast">再看 10 場（還有 ${fg.length - ui.histLimit} 場）</button>` : ''}</section>`;
+}
+
+// ---------- 工具：邀請、改名、備份、垃圾桶 ----------
+function viewTools() {
+  const gameName = (g) => `${dateLabel(startOf(g))} 牌局${g.location ? ' · ' + esc(g.location) : ''}（${g.hands.length} 把）`;
+  const bin = trash.length ? `<section class="panel"><h2>垃圾桶</h2>
+      <p class="hint">刪掉的牌局會留在這裡，不算進戰績。永久刪除後就救不回來了。</p>
+      ${trash.map((g) => `<div class="trash-row"><span>${gameName(g)}</span>
+        <span class="row-actions"><button type="button" class="ghost" data-act="untrash" data-id="${g.id}">復原</button>${armBtn('purge:' + g.id, '永久刪除')}</span></div>`).join('')}</section>` : '';
+  const re = ui.restore;
+  const restoreInfo = !re ? '' : re.error ? `<p class="error" role="alert">${esc(re.error)}</p>`
+    : `<div class="ask"><span>這份備份是 ${new Date(re.exportedAt).toLocaleString('zh-TW', { dateStyle: 'short', timeStyle: 'short' })} 存的，有 ${re.total} 場。${
+      re.missing.length || re.differ.length ? `現在沒有的 ${re.missing.length} 場，內容不一樣的 ${re.differ.length} 場。` : '跟現在的資料一樣，不用還原。'}</span>
+      <div class="row-actions">${re.missing.length ? `<button type="button" class="ghost" data-act="restoreMissing">補回沒有的 ${re.missing.length} 場</button>` : ''}
+        ${re.differ.length ? armBtn('restoreDiffer', `用備份蓋掉那 ${re.differ.length} 場`) : ''}
+        <button type="button" class="link" data-act="restoreClose">關閉</button></div></div>`;
+  return `${ui.flash ? `<section class="panel">${flashHtml(null)}</section>` : ''}
+    <div class="hist-tools">${sharePanel()}${games.length ? renamePanel() : ''}
+    <section class="panel"><h2>備份與匯出</h2>
+      <p class="hint">備份檔可以完整還原每一場；CSV 是給 Excel 看的，不能還原。</p>
+      <div class="row-actions">${Object.keys(docs).length ? '<button type="button" class="ghost" data-act="backup">下載備份</button>' : ''}
+        <label class="ghost file-btn">從備份還原<input type="file" id="restoreFile" accept=".json,application/json"></label>
         ${games.length ? '<button type="button" class="ghost" data-act="export">匯出 CSV</button>' : ''}</div>
-      ${ui.flash && ui.tab === 'history' ? `<div class="flash" role="status">${esc(ui.flash)}</div>` : ''}
-      ${cards ? `<div class="games">${cards}</div>` : '<p class="hint">沒有符合的牌局。</p>'}</section>
-    <div class="hist-tools">${games.length ? renamePanel() : ''}${sharePanel()}</div>`;
+      ${restoreInfo}</section>
+    ${bin}</div>`;
 }
 
 // 改名或合併：所有牌局裡的這個名字一起換掉；新名字已經有人用，就等於把兩份戰績合併
@@ -1255,9 +1560,12 @@ function doRename() {
   if (merge && ui.armed !== 'rename') { rn.error = ''; setArmed('rename'); return; }
   setArmed(null);
   games.filter((g) => namesIn(g).includes(from)).forEach((g) => {
-    const ng = withLineups(g);
-    ng.lineups.forEach((l) => l.seats.forEach((s) => { s.members = s.members.map((n) => (n === from ? to : n)); }));
-    saveGame(ng);
+    const patch = {};
+    clone(g.lineups).forEach((l) => {
+      l.seats.forEach((s) => { s.members = s.members.map((n) => (n === from ? to : n)); });
+      Object.assign(patch, MJStore.putLineup(l));
+    });
+    patchGame(g.id, patch);
   });
   ui.rename = { from: '', to: '', error: '', done: merge ? `已把「${from}」合併到「${to}」` : `已把「${from}」改名為「${to}」` };
 }
@@ -1276,9 +1584,19 @@ function viewSetup() {
       tsumoTai: last ? last.settings.tsumoTai !== false : true,
       dealerTai: last ? last.settings.dealerTai : false,
       drawStreak: last ? last.settings.drawStreak : true,
+      potOn: !!(last && last.settings.pot),
+      pot: (last && last.settings.pot) || 50,
     };
   }
   const d = ui.draft;
+  const regulars = regularNames();
+  const chips = regulars.length ? `<div class="field"><span class="label">常用牌友，照東、南、西、北的順序點</span>
+      <div class="name-chips">${regulars.map((n) => {
+        const i = d.names.findIndex((x) => x.trim() === n);
+        const used = i >= 0 || d.mates.some((x) => x.trim() === n);
+        return `<button type="button" class="chip" data-act="pickName" data-name="${esc(n)}" aria-pressed="${used}">${esc(n)}${i >= 0 ? ' ' + W[i] : used ? ' 隊友' : ''}</button>`;
+      }).join('')}</div></div>` : '';
+
   const seatForms = d.names.map((n, i) => `<div class="seat-form">
       <span class="seat-form-wind" aria-hidden="true">${W[i]}</span>
       <input class="input" id="name${i}" data-draft="name" data-i="${i}" list="peopleList" value="${esc(n)}" placeholder="名字" autocomplete="off" aria-label="${W[i]}位的名字">
@@ -1290,13 +1608,16 @@ function viewSetup() {
       ${games.length ? `<div class="links" style="justify-content:flex-start">
         <button type="button" class="link" data-act="fillLast">帶入上一場的座位</button>
         <button type="button" class="link" data-act="clearNames">清空名字</button></div>` : ''}
+      ${chips}
       <div class="names">${seatForms}</div>${peopleList()}
-      <p class="hint">照抽到的風位填，東、南、西、北就是出牌順序。打字時會跳出以前用過的名字可以直接點。組隊的話，先上場的人填在名字，隊友填在右邊；錢照位子一起算，個人戰績另外記。</p>
+      <p class="hint">照抽到的風位填。組隊的話，先上場的人填在名字，隊友填在右邊；錢照位子一起算，個人戰績另外記。</p>
       <label class="field"><span class="label">開打地點（選填）</span>
         <input class="input" id="location" data-draft="location" list="locList" value="${esc(d.location)}" placeholder="例如：阿明家" autocomplete="off"></label>
       ${locList()}
       <label class="field"><span class="label">誰先當莊（擲骰子算到的人）</span><select class="input" id="startDealer" data-draft="startDealer">${opts}</select></label>
-      <div class="two">
+      <div class="rules-line"><span class="num" id="rulesText">${rulesText(d)}</span>
+        <button type="button" class="link" data-act="rules" aria-expanded="${ui.rulesOpen}">${ui.rulesOpen ? '收起' : '改規則'}</button></div>
+      ${ui.rulesOpen ? `<div class="two">
         <label class="field"><span class="label">底（元）</span><input class="input num" id="base" data-draft="base" type="number" inputmode="numeric" min="0" value="${d.base}"></label>
         <label class="field"><span class="label">每台（元）</span><input class="input num" id="perTai" data-draft="perTai" type="number" inputmode="numeric" min="0" value="${d.perTai}"></label>
       </div>
@@ -1306,10 +1627,35 @@ function viewSetup() {
         <span>莊家台：跟莊家有關的那筆帳多算 1 台<br><span class="hint">莊家胡、莊家放槍、別人自摸時莊家要付的那份</span></span></label>
       <label class="toggle"><input type="checkbox" id="drawStreak" data-draft="drawStreak"${d.drawStreak ? ' checked' : ''}>
         <span>流局時連莊數加 1<br><span class="hint">關掉的話，流局只續莊，連莊數不變</span></span></label>
-      <p class="hint">連莊：莊家胡一把變連 1，連 n 時跟莊家有關的帳加 2n 台（連 n 拉 n）。籌碼以每人 1000 元起算。</p>
+      <div class="pot-row"><label class="toggle"><input type="checkbox" id="potOn" data-draft="potOn"${d.potOn ? ' checked' : ''}>
+        <span>抽東錢<br><span class="hint">每次自摸，從自摸的人扣這個金額當場地費</span></span></label>
+        <label class="field"><span class="label">每次（元）</span><input class="input num" id="pot" data-draft="pot" type="number" inputmode="numeric" min="1" value="${d.pot}"></label></div>
+      <p class="hint">連莊：莊家胡一把變連 1，連 n 時跟莊家有關的帳加 2n 台（連 n 拉 n）。籌碼以每人 1000 元起算。</p>` : ''}
       ${ui.error ? `<p class="error" role="alert">${esc(ui.error)}</p>` : ''}
       <button type="submit" class="primary">開始</button>
     </form></section>`;
+}
+
+const rulesText = (d) => `底 ${d.base}／台 ${d.perTai} · 自摸加台${d.tsumoTai ? '開' : '關'} · 莊家台${d.dealerTai ? '開' : '關'} · 流局${d.drawStreak ? '加連莊' : '不加連莊'} · 東錢${d.potOn ? ' ' + d.pot : '關'}`;
+
+// 打過最多場的人排前面
+function regularNames() {
+  const count = {};
+  games.forEach((g) => new Set(namesIn(g)).forEach((n) => { count[n] = (count[n] || 0) + 1; }));
+  return Object.keys(count).sort((a, b) => count[b] - count[a]).slice(0, 12);
+}
+
+// 點常用名字：已經選的再點一次是拿掉；先點了空的欄位就填那一格，否則填下一個空位
+function pickName(n) {
+  const d = ui.draft;
+  const at = (list) => list.findIndex((x) => x.trim() === n);
+  if (at(d.names) >= 0) { d.names[at(d.names)] = ''; return; }
+  if (at(d.mates) >= 0) { d.mates[at(d.mates)] = ''; return; }
+  const slot = d.slot;
+  d.slot = null;
+  if (slot && !d[slot.list][slot.i].trim()) { d[slot.list][slot.i] = n; return; }
+  const next = d.names.findIndex((x) => !x.trim());
+  if (next >= 0) d.names[next] = n;
 }
 
 // 上一場最後的座位（含隊友），開新一場時預先帶入
@@ -1324,6 +1670,7 @@ function buildCsv() {
   const kind = { ron: '放槍', tsumo: '自摸', draw: '流局', triple: '一炮三響' };
   const head = ['日期', '地點', '開打時間', '第幾把', '記錄時間', '圈局', '莊家', '連莊', '結果', '胡牌', '放槍', '台數'];
   for (let i = 0; i < 4; i++) head.push(W[i] + '位', W[i] + '位輸贏');
+  head.push('東錢');
   const lines = [head];
   games.slice().sort((a, b) => startOf(a) - startOf(b)).forEach((g) => {
     const r = MJ.replay(g);
@@ -1338,6 +1685,7 @@ function buildCsv() {
         MJ.roundLabel(row.before.rotation), nm[row.before.dealer], row.before.streak, kind[h.type],
         winCol, h.type === 'ron' || h.type === 'triple' ? nm[h.loser] : '', taiCol];
       for (let p = 0; p < 4; p++) line.push(nm[p], row.delta[p]);
+      line.push(row.pot);
       lines.push(line);
     });
   });
@@ -1345,17 +1693,22 @@ function buildCsv() {
 }
 
 function exportCsv() {
-  const d = new Date();
-  const blob = new Blob([buildCsv()], { type: 'text/csv;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `麻將帳本-${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  download(new Blob([buildCsv()], { type: 'text/csv;charset=utf-8' }), `麻將帳本-${today()}.csv`);
   ui.flash = '已匯出';
   render();
+}
+
+const today = () => { const d = new Date(); return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`; };
+
+function saveBackup() {
+  download(new Blob([JSON.stringify(MJStore.makeBackup(docs, Date.now()))], { type: 'application/json' }), `麻將帳本備份-${today()}.json`);
+  ui.flash = '已下載備份';
+}
+
+function restoreGames(list) {
+  list.forEach((x) => putGame(x.id, x.data));
+  ui.restore = null;
+  ui.flash = `已還原 ${list.length} 場`;
 }
 
 async function copyLink() {
@@ -1363,7 +1716,7 @@ async function copyLink() {
   try { await navigator.clipboard.writeText(roomLink()); } catch (e) { el.select(); document.execCommand('copy'); }
   ui.copied = true;
   render();
-  setTimeout(() => { ui.copied = false; if (ui.tab === 'history') render(); }, 2500);
+  setTimeout(() => { ui.copied = false; if (ui.tab === 'tools') render(); }, 2500);
 }
 
 // ---------- 操作 ----------
@@ -1375,30 +1728,51 @@ function setArmed(key) {
 }
 
 function doArmed(key) {
-  const g = activeGame();
+  const g = viewedGame();
   if (key === 'end' && g) {
-    const ng = clone(g); ng.endedAt = Date.now(); saveGame(ng);
+    patchGame(g.id, { endedAt: Date.now() });
     ui.viewId = g.id;
-  } else if (key === 'delhand' && ui.edit) {
-    const back = ui.edit.fromTable;
-    const vg = viewedGame();
-    const ng = MJ.removeHand(withLineups(vg), ui.edit.index);
-    saveGame(ng);
-    ui.flash = `已刪除第 ${ui.edit.index + 1} 把`;
+  } else if (key === 'delhand' && editingHand()) {
+    const hand = editingHand();
+    ui.flash = `已刪除第 ${g.hands.indexOf(hand) + 1} 把`;
+    ui.undo = { id: g.id, patch: MJStore.putHand(hand) };
+    if (ui.edit.fromTable) ui.tab = 'table';
     ui.edit = null;
-    if (back) ui.tab = 'table';
+    patchGame(g.id, MJStore.dropHand(hand));
   } else if (key.startsWith('del:')) {
     const id = key.slice(4);
-    removeGame(id);
+    patchGame(id, { deletedAt: Date.now() });
     if (ui.viewId === id) ui.viewId = null;
+    ui.flash = '已移到垃圾桶，在「工具」裡找得到';
+    ui.undo = { id, patch: { deletedAt: null } };
+  } else if (key.startsWith('purge:')) {
+    purgeGame(key.slice(6));
+  } else if (key === 'restoreDiffer' && ui.restore) {
+    restoreGames(ui.restore.differ);
+  } else if (key === 'dropLocal') {
+    const gone = leftovers().map((x) => x.id);
+    writeLocal(localList().filter((x) => !gone.includes(x.id)));
   }
+}
+
+function recordHand(force) {
+  const g = activeGame();
+  const hand = handFrom(ui.entry);
+  if (!g || !hand) return;
+  const now = Date.now();
+  const last = g.hands[g.hands.length - 1];
+  if (!force && last && last.by && last.by !== DEVICE && now - last.t < 2 * 60 * 1000) { ui.dupAsk = true; return; }
+  Object.assign(hand, { id: MJStore.newId(now), o: MJStore.nextOrder(g, now), t: now, by: DEVICE });
+  if (force) hand.ok = true;
+  patchGame(g.id, MJStore.putHand(hand));
+  ui.flash = `已記錄第 ${g.hands.length + 1} 把`;
+  ui.entry = newEntry('ron');
 }
 
 function saveSeats() {
   const g = activeGame();
   const sp = ui.seatPanel;
   const r = MJ.replay(g);
-  const ng = withLineups(g);
   let seats;
   let restart = false;
   let dealer = r.state.dealer;
@@ -1430,20 +1804,17 @@ function saveSeats() {
     restart = true;
     dealer = sp.dealer;
   }
-  const at = g.hands.length;
-  const last = ng.lineups[ng.lineups.length - 1];
-  const entry = { from: at, restart, dealer, seats };
+  const now = Date.now();
+  const last = g.lineups[g.lineups.length - 1];
+  const entry = { id: MJStore.newId(now), o: MJStore.nextOrder(g, now), restart, dealer, seats };
   // 這段還沒打任何一把就再改，直接蓋掉，不留一段空的
-  if (last.from === at && ng.lineups.length > 1) {
+  if (last.from === g.hands.length) {
+    entry.id = last.id;
+    entry.o = last.o;
     entry.restart = last.restart || restart;
     if (!restart) entry.dealer = last.dealer;
-    ng.lineups[ng.lineups.length - 1] = entry;
-  } else if (last.from === at) {
-    ng.lineups[0] = Object.assign(entry, { restart: true, dealer: restart ? dealer : last.dealer });
-  } else {
-    ng.lineups.push(entry);
   }
-  saveGame(ng);
+  patchGame(g.id, MJStore.putLineup(entry));
   ui.flash = sp.mode === 'swap' ? '已換手' : '已換位子，從東風東局重新開始';
   return true;
 }
@@ -1454,15 +1825,52 @@ document.addEventListener('click', (ev) => {
   if (!btn) return;
   const act = tabBtn ? 'tab' : btn.dataset.act;
   if (act !== 'arm' && act !== 'rename') setArmed(null);
-  if (!['record', 'arm'].includes(act)) ui.flash = '';
+  const undo = ui.undo;
+  if (!['record', 'arm'].includes(act)) { ui.flash = ''; ui.undo = null; }
+  ui.dupAsk = false;
   const e = btn.dataset.scope === 'edit' ? ui.edit : ui.entry;
   switch (act) {
     case 'tab':
       ui.tab = btn.dataset.tab;
       ui.edit = null;
       ui.editMeta = null;
+      ui.error = '';
+      ui.allHands = false;
+      ui.restore = null;
+      clearShare();
       if (ui.tab !== 'log') ui.viewId = null;
       break;
+    case 'reconnect': reconnect(); return;
+    case 'importLocal': importLeftovers(); break;
+    case 'undo': if (undo) { patchGame(undo.id, undo.patch); ui.flash = '已復原'; } break;
+    case 'untrash': patchGame(btn.dataset.id, { deletedAt: null }); ui.flash = '已復原'; break;
+    case 'reopen': {
+      const g = viewedGame();
+      if (!g) break;
+      if (activeGame()) { ui.error = '現在有另一場還在打，要先結束那一場才能繼續這場。'; break; }
+      patchGame(g.id, { endedAt: null });
+      ui.error = '';
+      ui.viewId = null;
+      ui.entry = newEntry();
+      ui.tab = 'table';
+      break;
+    }
+    case 'allHands': ui.allHands = !ui.allHands; break;
+    case 'morePast': ui.histLimit += 10; break;
+    case 'past': ui.openGame = ui.openGame === btn.dataset.id ? null : btn.dataset.id; break;
+    case 'vsBy': ui.vsBy = btn.dataset.v; break;
+    case 'rules': ui.rulesOpen = !ui.rulesOpen; break;
+    case 'pickName': if (ui.draft) pickName(btn.dataset.name); break;
+    case 'makeShare': makeShare(); return;
+    case 'closeShare': clearShare(); break;
+    case 'saveShare': if (ui.share && ui.share.file) download(ui.share.file, ui.share.file.name); return;
+    case 'sendShare':
+      // 使用者自己按取消也會進 catch，不用提示
+      if (ui.share && ui.share.file) navigator.share({ files: [ui.share.file] }).catch(() => {});
+      return;
+    case 'backup': saveBackup(); break;
+    case 'restoreMissing': if (ui.restore) restoreGames(ui.restore.missing); break;
+    case 'restoreClose': ui.restore = null; break;
     case 'type':
       e.type = btn.dataset.t;
       e.tai = 0;
@@ -1530,26 +1938,17 @@ document.addEventListener('click', (ev) => {
         e.tai = Math.max(0, Number(btn.dataset.n) - selfExtra(g, e.type));
       }
       break;
-    case 'record': {
-      const g = activeGame();
-      const hand = handFrom(ui.entry);
-      if (!g || !hand) return;
-      hand.t = Date.now();
-      const ng = clone(g);
-      ng.hands.push(hand);
-      saveGame(ng);
-      ui.flash = `已記錄第 ${ng.hands.length} 把`;
-      ui.entry = newEntry('ron');
-      break;
-    }
+    case 'record': recordHand(false); break;
+    case 'recordAnyway': recordHand(true); break;
+    case 'dupSkip': ui.entry = newEntry('ron'); break;
     case 'edit': {
       const g = viewedGame();
-      const i = Number(btn.dataset.i);
-      const h = g && g.hands[i];
+      const h = g && g.hands.find((x) => x.id === btn.dataset.id);
       if (!h) return;
       ui.tab = 'log';
       ui.edit = {
-        index: i,
+        gid: g.id,
+        id: h.id,
         fromTable: btn.dataset.from === 'table',
         type: h.type,
         winner: h.type === 'ron' || h.type === 'tsumo' ? h.winner : null,
@@ -1564,16 +1963,15 @@ document.addEventListener('click', (ev) => {
     }
     case 'editSave': {
       const g = viewedGame();
+      const old = editingHand();
       const hand = handFrom(ui.edit);
-      if (!g || !hand) return;
-      const back = ui.edit.fromTable;
-      const ng = clone(g);
-      hand.t = g.hands[ui.edit.index].t;
-      ng.hands[ui.edit.index] = hand;
-      saveGame(ng);
-      ui.flash = `已修改第 ${ui.edit.index + 1} 把，後面都重算好了`;
+      if (!old || !hand) return;
+      // 改過就當作有人確認過，不再標「可能重複」
+      Object.assign(hand, { id: old.id, o: old.o, t: old.t, by: old.by, ok: true });
+      ui.flash = `已修改第 ${g.hands.indexOf(old) + 1} 把，後面都重算好了`;
+      if (ui.edit.fromTable) ui.tab = 'table';
       ui.edit = null;
-      if (back) ui.tab = 'table';
+      patchGame(g.id, MJStore.putHand(hand));
       break;
     }
     case 'editCancel':
@@ -1619,8 +2017,7 @@ document.addEventListener('click', (ev) => {
     case 'saveLoc': {
       const g = viewedGame();
       if (!g) return;
-      const ng = clone(g);
-      ng.location = (ui.editMeta ? ui.editMeta.loc : document.getElementById('locEdit').value).trim();
+      const patch = { location: (ui.editMeta ? ui.editMeta.loc : document.getElementById('locEdit').value).trim() };
       const hm = ui.editMeta ? ui.editMeta.start : document.getElementById('startEdit').value;
       if (/^\d\d:\d\d$/.test(hm)) {
         const d = new Date(g.createdAt);
@@ -1630,9 +2027,9 @@ document.addEventListener('click', (ev) => {
         // 在前一天、當天、隔天三個同時刻候選裡，取不晚於第一把（沒記把則不超過建局後 12 小時）的最晚那個
         const ref = (g.hands.length && g.hands[0].t) || Math.min(Date.now(), g.createdAt + 12 * 3600 * 1000);
         const cands = [base - day, base, base + day].filter((t) => t <= ref);
-        ng.startedAt = cands.length ? cands[cands.length - 1] : base - day;
+        patch.startedAt = cands.length ? cands[cands.length - 1] : base - day;
       }
-      saveGame(ng);
+      patchGame(g.id, patch);
       ui.flash = '已儲存';
       ui.editMeta = null;
       break;
@@ -1640,11 +2037,20 @@ document.addEventListener('click', (ev) => {
     case 'open':
       ui.viewId = btn.dataset.id;
       ui.tab = 'log';
+      ui.error = '';
+      ui.allHands = false;
+      clearShare();
       ui.edit = null;
       ui.editMeta = null;
       break;
   }
   render();
+});
+
+// 記住最後點的是哪一格，點常用名字時就填那一格
+document.addEventListener('focusin', (ev) => {
+  const k = ev.target.dataset && ev.target.dataset.draft;
+  if (ui.draft && (k === 'name' || k === 'mate')) ui.draft.slot = { list: k + 's', i: Number(ev.target.dataset.i) };
 });
 
 document.addEventListener('input', (ev) => {
@@ -1678,13 +2084,23 @@ document.addEventListener('input', (ev) => {
   else if (k === 'mate') d.mates[Number(el.dataset.i)] = el.value;
   else if (k === 'location') d.location = el.value;
   else if (k === 'startDealer') d.startDealer = Number(el.value);
-  else if (k === 'base' || k === 'perTai') d[k] = Number(el.value);
+  else if (k === 'base' || k === 'perTai' || k === 'pot') d[k] = Number(el.value);
   else d[k] = el.checked;
+  // 只換這一行文字，不重畫，免得剛好按下的「開始」沒反應
+  const line = document.getElementById('rulesText');
+  if (line) line.textContent = rulesText(d);
 });
+
 
 document.addEventListener('change', (ev) => {
   const el = ev.target;
-  if (el.dataset.filter) { ui.filter[el.dataset.filter] = el.value; render(); return; }
+  if (el.id === 'restoreFile') {
+    const file = el.files[0];
+    if (file) file.text().then((text) => { ui.flash = ''; ui.restore = MJStore.readBackup(text, docs); render(); });
+    return;
+  }
+
+  if (el.dataset.filter) { ui.filter[el.dataset.filter] = el.value; ui.histLimit = 10; render(); return; }
   if (el.dataset.sp && ui.seatPanel) {
     const sp = ui.seatPanel;
     if (el.dataset.sp === 'order') sp.order[Number(el.dataset.k)] = Number(el.value);
@@ -1703,12 +2119,13 @@ document.addEventListener('submit', (ev) => {
   if (names.some((n) => !n)) ui.error = '四個位子都要填名字。';
   else if (new Set(all).size < all.length) ui.error = '名字不能重複，不然戰績會混在一起。';
   else if (!(d.base >= 0) || !(d.perTai >= 0)) ui.error = '底和每台要填 0 以上的數字。';
+  else if (d.potOn && !(d.pot > 0)) ui.error = '東錢要填大於 0 的數字，不抽的話把它關掉。';
   else {
     ui.error = '';
     const t = Date.now();
-    saveGame({
-      id: 'g' + t.toString(36), createdAt: t, endedAt: null, location: (d.location || '').trim(),
-      settings: { base: d.base, perTai: d.perTai, tsumoTai: d.tsumoTai, dealerTai: d.dealerTai, drawStreak: d.drawStreak },
+    putGame('g' + t.toString(36), {
+      createdAt: t, endedAt: null, location: (d.location || '').trim(),
+      settings: { base: d.base, perTai: d.perTai, tsumoTai: d.tsumoTai, dealerTai: d.dealerTai, drawStreak: d.drawStreak, pot: d.potOn ? d.pot : 0 },
       lineups: [{ from: 0, restart: true, dealer: d.startDealer, seats: names.map((n, i) => ({ members: mates[i] ? [n, mates[i]] : [n], on: 0 })) }],
       hands: [],
     });
@@ -1719,7 +2136,7 @@ document.addEventListener('submit', (ev) => {
 });
 
 // 加到主畫面的 App 會一直用舊的網頁，打開或切回來時看一下網站上的版本，不同就重新載入
-const APP_VERSION = '202610191929';
+const APP_VERSION = '202701011923';
 async function checkUpdate() {
   try {
     const res = await fetch('./?check=' + Date.now(), { cache: 'no-store' });
@@ -1730,7 +2147,10 @@ async function checkUpdate() {
     location.replace(location.pathname + '?v=' + m[1] + location.hash);
   } catch (e) { /* 沒網路就照用舊版 */ }
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkUpdate(); reconnect(); } });
+// 沒網路時也打得開
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* 不支援就照常連線使用 */ });
+
 
 boot();
 checkUpdate();

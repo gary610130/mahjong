@@ -189,62 +189,7 @@ const baseSettings = {
   assert.equal(MJ.totalRotation(game), 3);
 }
 
-// 7. removeHand 刪一把後重算（包含刪掉換手前後那一把）
-{
-  const game = {
-    settings: baseSettings,
-    lineups: [
-      {
-        from: 0,
-        restart: true,
-        dealer: 0,
-        seats: [
-          { members: ['A', 'A2'], on: 0 },
-          { members: ['B'], on: 0 },
-          { members: ['C'], on: 0 },
-          { members: ['D'], on: 0 },
-        ],
-      },
-      {
-        from: 2, // 原本從第 3 把（index 2）開始換 A2 上場
-        restart: false,
-        dealer: 0,
-        seats: [
-          { members: ['A', 'A2'], on: 1 },
-          { members: ['B'], on: 0 },
-          { members: ['C'], on: 0 },
-          { members: ['D'], on: 0 },
-        ],
-      },
-    ],
-    hands: [
-      { type: 'ron', winner: 0, loser: 1, tai: 1 }, // index 0 (A 在場，莊連 1)
-      { type: 'draw', tai: 0 },                     // index 1 (A 在場，流局連 2)
-      { type: 'ron', winner: 0, loser: 2, tai: 1 }, // index 2 (A2 在場)
-    ],
-  };
-
-  // 刪掉換手前的第 1 把（index 0）：原本 from: 2 應往前挪成 from: 1
-  MJ.removeHand(game, 0);
-  assert.equal(game.hands.length, 2);
-  assert.equal(game.lineups[1].from, 1);
-
-  const rAfter1 = MJ.replay(game);
-  // 現在第 1 把（index 0）是流局（A 在場，連 1），第 2 把（index 1）是 A2 胡 C 1 台（莊連 1：50 + (1 + 1 + 2)*20 = 130）
-  assert.equal(rAfter1.people['A'].hands, 1);
-  assert.equal(rAfter1.people['A'].net, 0);
-  assert.equal(rAfter1.people['A2'].hands, 1);
-  assert.equal(rAfter1.people['A2'].net, 130);
-
-  // 再刪掉換手後的那一把（index 1）
-  MJ.removeHand(game, 1);
-  assert.equal(game.hands.length, 1);
-  const rAfter2 = MJ.replay(game);
-  assert.equal(rAfter2.people['A2'].hands, 0);
-  assert.equal(rAfter2.people['A2'].net, 0);
-}
-
-// 8. 一炮三響（莊家放槍、閒家放槍兩種）
+// 7. 一炮三響（莊家放槍、閒家放槍兩種）
 {
   const game = {
     settings: baseSettings,
@@ -293,6 +238,42 @@ const baseSettings = {
     { net: 220, win: 2, deal: 0, taiSum: 5 }
   );
   assert.equal(MJ.totalRotation(game), 1);
+}
+
+// 8. 東錢：只有自摸才抽，從自摸的人扣，其他三家付的不變
+{
+  const hands = [
+    { type: 'tsumo', winner: 1, tai: 2 },
+    { type: 'ron', winner: 0, loser: 2, tai: 1 },
+    { type: 'draw', tai: 0 },
+    { type: 'triple', loser: 3, tais: [0, 1, 2, 0] },
+    { type: 'tsumo', winner: 0, tai: 0 },
+  ];
+  const play = (pot) => MJ.replay({ settings: { ...baseSettings, pot }, players: ['東', '南', '西', '北'], hands });
+  const off = play(0);
+  const on = play(50);
+  assert.equal(off.pot, 0);
+  assert.equal(on.pot, 100);
+  assert.deepEqual(on.rows.map((r) => r.pot), [50, 0, 0, 0, 50]);
+  assert.deepEqual(on.rows[0].delta, off.rows[0].delta.map((n, p) => (p === 1 ? n - 50 : n)));
+  assert.deepEqual(on.rows[3].delta, off.rows[3].delta);
+  const sum = (r) => Object.values(r.people).reduce((a, o) => a + o.net, 0);
+  assert.equal(sum(off), 0);
+  assert.equal(sum(on), -100);
+
+  // 9. 對戰關係：兩邊互相對得起來，跟每個人加總等於他的輸贏
+  const vs = MJ.versus([off, off]);
+  Object.keys(vs).forEach((a) => {
+    const all = Object.keys(vs[a]);
+    assert.equal(all.reduce((s, b) => s + vs[a][b].net, 0), off.people[a].net * 2);
+    all.forEach((b) => {
+      assert.equal(vs[a][b].net + vs[b][a].net, 0);
+      assert.equal(vs[a][b].hands, 10);
+    });
+  });
+  assert.equal(vs['西']['東'].deal, 2);
+  assert.deepEqual(['東', '南', '西'].map((b) => vs['北'][b].deal), [2, 2, 2]);
+  assert.equal(vs['東']['南'].deal, 0);
 }
 
 console.log('OK');

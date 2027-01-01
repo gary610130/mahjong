@@ -28,6 +28,10 @@
       for (let p = 0; p < 4; p++) if (p !== hand.loser) charge(hand.loser, p, (hand.tais && hand.tais[p]) || 0);
     }
 
+    // 東錢：自摸的人抽固定金額出來當場地費，不進任何一家
+    const pot = hand.type === 'tsumo' ? s.pot || 0 : 0;
+    if (pot) delta[hand.winner] -= pot;
+
     const next = { dealer: st.dealer, streak: st.streak, rotation: st.rotation };
     if (hand.type === 'draw') {
       if (s.drawStreak) next.streak += 1;
@@ -38,7 +42,7 @@
       next.streak = 0;
       next.rotation += 1;
     }
-    return { delta, pays, selfTai, next };
+    return { delta, pays, selfTai, pot, next };
   }
 
   // 座位安排：一個位子是一隊（1～2 人），on 是目前坐著打的那位
@@ -123,11 +127,33 @@
       if (hand.type === 'tsumo') person(names[hand.winner]).tsumo += 1;
       if (hand.type === 'ron') person(names[hand.loser]).deal += 1;
       st = r.next;
-      return { no: i + 1, index: i, hand, before, delta: r.delta, names, lineupIndex: li };
+      return { no: i + 1, index: i, hand, before, delta: r.delta, pays: r.pays, pot: r.pot, names, lineupIndex: li };
     });
     applyLineups(hands.length);
 
-    return { rows, people, order, teams, state: st, lineup, changes };
+    const pot = rows.reduce((a, row) => a + row.pot, 0);
+    return { rows, people, order, teams, state: st, lineup, changes, pot };
+  }
+
+  // 兩兩對戰：vs[甲][乙] 是同桌把數、甲放槍給乙幾次、甲從乙身上淨贏多少（不含東錢）
+  function versus(replays) {
+    const vs = {};
+    const pair = (a, b) => {
+      if (!vs[a]) vs[a] = {};
+      if (!vs[a][b]) vs[a][b] = { hands: 0, deal: 0, net: 0 };
+      return vs[a][b];
+    };
+    replays.forEach((r) => r.rows.forEach((row) => {
+      row.names.forEach((a) => row.names.forEach((b) => { if (a !== b) pair(a, b).hands += 1; }));
+      row.pays.forEach((x) => {
+        const from = row.names[x.from];
+        const to = row.names[x.to];
+        pair(from, to).net -= x.amt;
+        pair(to, from).net += x.amt;
+        if (row.hand.type !== 'tsumo') pair(from, to).deal += 1;
+      });
+    }));
+    return vs;
   }
 
   // 圈從東風開始，每換一次莊往下一局，四局一圈
@@ -170,16 +196,11 @@
     return total;
   }
 
-  // 刪掉第 i 把時，之後的座位變動也要往前挪一把
-  function removeHand(game, i) {
-    game.hands.splice(i, 1);
-    if (game.lineups) game.lineups.forEach((l) => { if (l.from > i) l.from -= 1; });
-    return game;
-  }
 
   const api = {
     dealerExtra, settleHand, replay, roundLabel, progressLabel, totalRotation,
-    lineupsOf, sittingOf, removeHand, WINDS,
+    lineupsOf, sittingOf, versus, WINDS,
+
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MJ = api;
