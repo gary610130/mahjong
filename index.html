@@ -403,9 +403,9 @@ input[type="time"].input { -webkit-appearance: none; appearance: none; min-width
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js"></script>
-<script src="logic.js?v=202701011923"></script>
-<script src="store.js?v=202701012000"></script>
-<script src="share.js?v=202701012000"></script>
+<script src="logic.js?v=202701011927"></script>
+<script src="store.js?v=202701011927"></script>
+<script src="share.js?v=202701011927"></script>
 <script>
 const W = MJ.WINDS;
 const LS_KEY = 'mj-ledger-games';
@@ -573,6 +573,7 @@ function connect(isRetry) {
     mode = snap.metadata.fromCache ? 'offline' : 'cloud';
     pending = snap.metadata.hasPendingWrites;
     retryMs = 15000;
+    if (mode === 'cloud' && !pending) dropImported(snap.docs.map((doc) => doc.id));
     // 只有同步狀態變了就只更新右上角，不重畫整頁，免得打字打到一半被打斷
     if (!redraw && snap.docChanges().length === 0) { updateSync(); return; }
     docs = {};
@@ -646,11 +647,14 @@ function purgeGame(id) {
   if (mode !== 'local') track(gameRef(id).delete());
 }
 
-// 放進房間成功後才從這支手機清掉
 function importLeftovers() {
-  leftovers().forEach(({ id, ...doc }) => {
-    putGame(id, doc).then((ok) => { if (ok) writeLocal(localList().filter((g) => g.id !== id)); });
-  });
+  leftovers().forEach(({ id, ...doc }) => { putGame(id, doc); });
+}
+// 確定已經在房間裡的，才從這支手機清掉
+function dropImported(ids) {
+  const list = localList();
+  const rest = list.filter((g) => !ids.includes(g.id));
+  if (rest.length < list.length) writeLocal(rest);
 }
 
 function updateSync() {
@@ -707,8 +711,19 @@ function sharePanel() {
   </section>`;
 }
 
+// 換手或抽位子的面板是照打開當時的座位填的，換了一場或座位被別人改過就不能再用
+function seatKey() {
+  const g = activeGame();
+  return g ? g.id + JSON.stringify(g.lineups[g.lineups.length - 1]) : '';
+}
+
 // ---------- 畫面 ----------
 function render() {
+  if (ui.seatPanel && ui.seatPanel.key !== seatKey()) {
+    ui.seatPanel = null;
+    ui.error = '';
+    ui.flash = '座位剛被別的手機改過，要換的話請再按一次';
+  }
   const act = document.activeElement;
   const focusId = act && /INPUT|SELECT|TEXTAREA/.test(act.tagName) && act.id ? act.id : null;
   // 用鍵盤操作時，重畫後要回到同一顆按鈕
@@ -1525,9 +1540,10 @@ function viewTools() {
     <section class="panel"><h2>備份與匯出</h2>
       <p class="hint">備份檔可以完整還原每一場；CSV 是給 Excel 看的，不能還原。</p>
       <div class="row-actions">${Object.keys(docs).length ? '<button type="button" class="ghost" data-act="backup">下載備份</button>' : ''}
-        <label class="ghost file-btn">從備份還原<input type="file" id="restoreFile" accept=".json,application/json"></label>
+        ${canRestore() ? '<label class="ghost file-btn">從備份還原<input type="file" id="restoreFile" accept=".json,application/json"></label>' : ''}
         ${games.length ? '<button type="button" class="ghost" data-act="export">匯出 CSV</button>' : ''}</div>
-      ${restoreInfo}</section>
+      ${canRestore() ? restoreInfo : '<p class="hint">要從備份還原，請等連上網路。</p>'}</section>
+
     ${bin}</div>`;
 }
 
@@ -1705,7 +1721,11 @@ function saveBackup() {
   ui.flash = '已下載備份';
 }
 
+// 離線時不知道房間裡最新的內容，還原可能會蓋掉別人記的
+const canRestore = () => mode === 'cloud' || mode === 'local';
+
 function restoreGames(list) {
+  if (!canRestore()) return;
   list.forEach((x) => putGame(x.id, x.data));
   ui.restore = null;
   ui.flash = `已還原 ${list.length} 場`;
@@ -1869,7 +1889,7 @@ document.addEventListener('click', (ev) => {
       if (ui.share && ui.share.file) navigator.share({ files: [ui.share.file] }).catch(() => {});
       return;
     case 'backup': saveBackup(); break;
-    case 'restoreMissing': if (ui.restore) restoreGames(ui.restore.missing); break;
+    case 'restoreMissing': if (ui.restore) restoreGames(ui.restore.missing.filter((x) => !docs[x.id])); break;
     case 'restoreClose': ui.restore = null; break;
     case 'type':
       e.type = btn.dataset.t;
@@ -1984,6 +2004,7 @@ document.addEventListener('click', (ev) => {
       ui.seatPanel = btn.dataset.mode === 'swap'
         ? { mode: 'swap', seats: clone(r.lineup.seats), newNames: ['', '', '', ''] }
         : { mode: 'redraw', order: [0, 1, 2, 3], dealer: r.state.dealer };
+      ui.seatPanel.key = seatKey();
       break;
     }
     case 'swapOn': {
@@ -2136,7 +2157,7 @@ document.addEventListener('submit', (ev) => {
 });
 
 // 加到主畫面的 App 會一直用舊的網頁，打開或切回來時看一下網站上的版本，不同就重新載入
-const APP_VERSION = '202701011923';
+const APP_VERSION = '202701011927';
 async function checkUpdate() {
   try {
     const res = await fetch('./?check=' + Date.now(), { cache: 'no-store' });

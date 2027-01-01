@@ -24,7 +24,8 @@
 ## 改程式時
 
 - 跑測試：`node test/logic.test.js`、`node test/store.test.js`
-- 每次更新網站都要換版號：`index.html` 裡的 `APP_VERSION` 和三個 `?v=` 要一樣，手機才會載入新版（測試會檢查）
+- 手機靠版號知道有新版：`index.html` 裡的 `APP_VERSION` 和三個 `?v=` 要一樣（測試會檢查）。家裡電腦的 pre-commit hook 會在 commit 時自動換；hook 不會跟著 git 同步，在別台電腦改要自己換
+
 
 ## 房間
 
