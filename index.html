@@ -221,18 +221,42 @@ table.heat { border-collapse: separate; border-spacing: 3px; font-size: 0.88rem;
 .filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
 .filters .field { flex: 1 1 9rem; min-width: 0; }
 
-.chart { position: relative; display: grid; gap: 8px; }
-.chart svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
-.chart .axis { fill: var(--muted); font-size: 12px; font-family: var(--font-num); font-variant-numeric: tabular-nums; }
-.chart .grid-line { stroke: var(--line); stroke-width: 1; }
-.chart .zero { stroke: var(--muted); stroke-width: 1.2; }
-.chart .end-label { font-size: 12px; font-weight: 700; fill: var(--ink); font-family: var(--font-num); font-variant-numeric: tabular-nums; }
-.chart .cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart {
+  position: relative; display: grid; gap: 10px; min-width: 0; max-width: 100%;
+  --chart-grid: #DDD4C3; --chart-zero: #8A7F6D;
+  --s1: #1A5FB4; --s2: #C64616; --s3: #0E7A56; --s4: #9A6008;
+  --s5: #A42862; --s6: #4A7812; --s7: #5D3FC0; --s8: #0E6E84; --s-other: #5C6862;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .chart {
+    --chart-grid: #273A31; --chart-zero: #7E9A8C;
+    --s1: #60A5FA; --s2: #FB923C; --s3: #34D399; --s4: #FBBF24;
+    --s5: #F472B6; --s6: #A3E635; --s7: #A78BFA; --s8: #22D3EE; --s-other: #94A3B8;
+  }
+}
+:root[data-theme="dark"] .chart {
+  --chart-grid: #273A31; --chart-zero: #7E9A8C;
+  --s1: #60A5FA; --s2: #FB923C; --s3: #34D399; --s4: #FBBF24;
+  --s5: #F472B6; --s6: #A3E635; --s7: #A78BFA; --s8: #22D3EE; --s-other: #94A3B8;
+}
+.chart svg { width: 100%; max-width: 100%; height: auto; display: block; touch-action: pan-y; overflow: hidden; }
+.chart .axis { fill: var(--muted); font-size: 11.5px; font-weight: 600; font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.chart .axis-zero { fill: var(--ink); font-weight: 800; }
+.chart .grid-line { stroke: var(--chart-grid); stroke-width: 1; }
+.chart .zero { stroke: var(--chart-zero); stroke-width: 1.6; }
+.chart .tick-mark { stroke: var(--line-strong); stroke-width: 1; }
+.chart .end-leader { fill: none; stroke-width: 1.2; stroke-opacity: 0.52; }
+.chart .end-label { font-size: 11.5px; font-weight: 700; font-family: var(--font-body); font-variant-numeric: tabular-nums; }
+.chart .end-val { font-family: var(--font-num); font-weight: 800; }
+.chart .cross { stroke: var(--chart-zero); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.chart .cross-dot { stroke: var(--surface); stroke-width: 2; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.84rem; color: var(--ink); }
-.tip { position: absolute; top: 0; pointer-events: none; background: var(--surface-elev); border: 1.5px solid var(--line-strong); border-radius: 10px; padding: 8px 12px; font-size: 0.82rem; box-shadow: var(--shadow); min-width: 9.5rem; display: grid; gap: 3px; z-index: 5; }
+.tip { position: absolute; top: 0; pointer-events: none; background: var(--surface-elev); border: 1.5px solid var(--line-strong); border-radius: 10px; padding: 7px 11px; font-size: 0.8rem; box-shadow: var(--shadow); width: max-content; min-width: 9.5rem; max-width: calc(100% - 8px); display: grid; gap: 4px; z-index: 5; }
 .tip[hidden] { display: none; }
 .tip b { font-weight: 700; }
-.tip-row { display: flex; justify-content: space-between; gap: 12px; }
+.tip-head { font-size: 0.76rem; color: var(--muted); border-bottom: 1px solid var(--line); padding-bottom: 4px; margin-bottom: 2px; }
+.tip-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.tip-row > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .games { display: grid; gap: 12px; }
 @media (min-width: 720px) { .games { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -310,7 +334,7 @@ input[type="time"].input { -webkit-appearance: none; appearance: none; min-width
  text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 0.86rem; }
 .past-top { font-size: 0.9rem; font-weight: 600; white-space: nowrap; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; }
 .past-detail { display: grid; gap: 10px; padding: 2px 2px 14px; }
-.share-img { width: 100%; max-width: 24rem; height: auto; border-radius: 10px; border: 1px solid var(--line); justify-self: center; }
+.share-img { width: 100%; max-width: 28rem; height: auto; border-radius: 14px; border: 1.5px solid var(--line); box-shadow: var(--shadow); justify-self: center; display: block; }
 .file-btn { position: relative; cursor: pointer; }
 .file-btn input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .trash-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; }
@@ -403,9 +427,9 @@ input[type="time"].input { -webkit-appearance: none; appearance: none; min-width
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebase-config.js"></script>
-<script src="logic.js?v=202701011927"></script>
-<script src="store.js?v=202701011927"></script>
-<script src="share.js?v=202701011927"></script>
+<script src="logic.js?v=202701012057"></script>
+<script src="store.js?v=202701012057"></script>
+<script src="share.js?v=202701012057"></script>
 <script>
 const W = MJ.WINDS;
 const LS_KEY = 'mj-ledger-games';
@@ -1079,7 +1103,7 @@ const HANDS_SHOWN = 12;
 function shareHtml(g) {
   const s = ui.share && ui.share.gid === g.id ? ui.share : null;
   if (!s) return '<div class="row-actions"><button type="button" class="ghost" data-act="makeShare">分享戰績圖</button></div>';
-  if (s.busy) return '<div class="hint" role="status">正在產生圖片…</div>';
+  if (s.busy) return '<div class="hint" role="status">正在產生戰績圖…</div>';
   if (s.error) return `<p class="error" role="alert">${esc(s.error)}</p><div class="row-actions"><button type="button" class="ghost" data-act="makeShare">再試一次</button></div>`;
   return `<img class="share-img" src="${s.url}" alt="${esc(s.alt)}">
     <div class="row-actions">${s.canShare ? '<button type="button" class="ghost" data-act="sendShare">傳給朋友</button>' : ''}
@@ -1103,14 +1127,46 @@ async function makeShare() {
     const r = MJ.replay(g);
     const color = gameColorOf(r);
     const { keys, run } = gameRun(g, r, true);
-    const slot = (c) => { const m = c.match(/--s(\d)/); return m ? MJShare.colors[m[1] - 1] : '#525e58'; };
-    const teams = keys.map((k) => ({ name: teamLabel(r.teams[k]), net: r.teams[k].net, color: slot(color(k)), values: run[k] })).sort((a, b) => b.net - a.net);
+    const slot = (c) => { const m = c.match(/--s(\d)/); return m ? MJShare.colors[m[1] - 1] : '#5C6862'; };
+    const teams = keys.map((k) => ({
+      name: teamLabel(r.teams[k]),
+      net: r.teams[k].net,
+      color: slot(color(k)),
+      wind: W[r.lineup.seats.findIndex((s) => s.members[0] === k)] || '',
+      values: run[k],
+    })).sort((a, b) => b.net - a.net);
+
+    const people = r.order.map((n) => r.people[n]).filter((o) => o.hands).sort((a, b) => b.net - a.net);
+
+    // 亮點：都從算好的結果挑，並列就全部列出來，沒有資料的不寫
+    const notes = [];
+    const uniq = (list) => [...new Set(list)];
+    const top = (k) => Math.max(0, ...people.map((p) => p[k]));
+    const who = (k) => people.filter((p) => p[k] === top(k)).map((p) => p.name);
+
+    const biggest = top('maxWin');
+    if (biggest) {
+      const kinds = { ron: '胡', tsumo: '自摸', triple: '胡' };
+      const hits = r.rows.flatMap((row) => [0, 1, 2, 3].filter((p) => row.delta[p] === biggest).map((p) => {
+        const h = row.hand;
+        const tai = h.type === 'triple' ? (h.tais && h.tais[p]) || 0 : h.tai + selfExtra(g, h.type);
+        return `${row.names[p]} ${kinds[h.type]} ${tai} 台`;
+      }));
+      notes.push({ label: '最大一把', items: uniq(hits), value: money(biggest) });
+    }
+    if (top('deal')) notes.push({ label: '放槍最多', items: who('deal'), value: top('deal') + ' 次' });
+    const vs = MJ.versus([r]);
+    const pairs = Object.keys(vs).flatMap((a) => Object.keys(vs[a]).map((b) => ({ a, b, deal: vs[a][b].deal })));
+    const mostPair = Math.max(0, ...pairs.map((p) => p.deal));
+    if (mostPair > 1) notes.push({ label: '最常放給', items: pairs.filter((p) => p.deal === mostPair).map((p) => `${p.a} 放給 ${p.b}`), value: mostPair + ' 次' });
+    if (top('maxStreak') > 1) notes.push({ label: '連莊最多', items: who('maxStreak'), value: '連 ' + top('maxStreak') });
+    if (r.pot) notes.push({ label: '東錢', items: [`每次自摸抽 ${g.settings.pot}`], value: '共 ' + r.pot.toLocaleString('en-US') });
+
     const d = new Date(startOf(g));
     const blob = await MJShare.draw({
-      title: `${d.getMonth() + 1}/${d.getDate()} 牌局${g.location ? ' · ' + g.location : ''}`,
-      sub: `${timeLabel(g)} · ${g.hands.length} 把${g.endedAt ? '' : ' · 還在打'}`,
-      teams, money, pot: r.pot,
-      people: r.order.map((n) => r.people[n]).filter((o) => o.hands).sort((a, b) => b.win - a.win),
+      title: `${d.getMonth() + 1}/${d.getDate()} ${g.location || '牌局'}`,
+      sub: `${timeLabel(g)}，${g.endedAt ? '打了' : '目前'} ${g.hands.length} 把，底 ${g.settings.base}／台 ${g.settings.perTai}`,
+      teams, people, notes, money,
     });
     if (ui.share !== mine) return;
     const file = new File([blob], `麻將戰績-${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}.png`, { type: 'image/png' });
@@ -1224,7 +1280,7 @@ function viewLog() {
 // ---------- 走勢圖 ----------
 const charts = {};
 let chartSeq = 0;
-const CH = { l: 52, t: 12, b: 28 };
+const CH = { l: 50, t: 14, b: 28 };
 
 // 圖照面板的實際寬度畫，字才會是正常大小，不會整張被縮小
 function chartWidth() {
@@ -1233,11 +1289,56 @@ function chartWidth() {
   if (window.innerWidth >= 900) return Math.max(260, Math.round(cw * 0.45) - 54);
   return Math.max(260, cw - 32 - 34);
 }
-// 估文字寬度：中文字比英數寬
-const textWidth = (s) => [...s].reduce((a, ch) => a + (/[\x00-\xff]/.test(ch) ? 7.2 : 12.5), 0);
+// 估文字寬度：中文字比英數寬（對應 11.5px 標籤字級）
+const textWidth = (s) => [...s].reduce((a, ch) => a + (/[\x00-\xff]/.test(ch) ? 6.8 : 11.8), 0);
+
+function fitSvgEndLabel(name, valStr, maxW) {
+  const full = `${name} ${valStr}`;
+  if (textWidth(full) <= maxW) return { name, valStr };
+  const valW = textWidth(' ' + valStr);
+  const availName = maxW - valW;
+  if (availName < 20) return { name: '', valStr };
+  let t = name;
+  while (t.length > 1 && textWidth(t + '…') > availName) t = t.slice(0, -1);
+  return { name: t + '…', valStr };
+}
+
+function resolveChartLabelY(items, minGap, yMin, yMax) {
+  if (!items.length) return [];
+  const sorted = items.map((it) => ({ ...it })).sort((a, b) => a.yRaw - b.yRaw);
+  const maxSpan = Math.max(0, yMax - yMin);
+  const gap = sorted.length > 1 ? Math.min(minGap, maxSpan / (sorted.length - 1)) : minGap;
+  const clusters = [];
+  const clampCenter = (c) => {
+    const half = ((c.list.length - 1) * gap) / 2;
+    c.center = Math.max(yMin + half, Math.min(yMax - half, c.sum / c.list.length));
+  };
+  for (const item of sorted) {
+    const curr = { list: [item], sum: item.yRaw, center: item.yRaw };
+    clampCenter(curr);
+    clusters.push(curr);
+    while (clusters.length >= 2) {
+      const prev = clusters[clusters.length - 2];
+      const last = clusters[clusters.length - 1];
+      const prevBottom = prev.center + ((prev.list.length - 1) * gap) / 2;
+      const lastTop = last.center - ((last.list.length - 1) * gap) / 2;
+      if (lastTop - prevBottom >= gap - 0.01) break;
+      clusters.pop();
+      prev.list = prev.list.concat(last.list);
+      prev.sum += last.sum;
+      clampCenter(prev);
+    }
+  }
+  const out = [];
+  for (const c of clusters) {
+    const start = c.center - ((c.list.length - 1) * gap) / 2;
+    c.list.forEach((it, idx) => { it.y = start + idx * gap; out.push(it); });
+  }
+  return out;
+}
 
 function niceStep(span) {
-  const raw = span / 4;
+  const raw = span / 4.5;
   const mag = Math.pow(10, Math.floor(Math.log10(raw)));
   return [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw);
 }
@@ -1247,51 +1348,99 @@ function lineChart(series, xLabels, xName) {
   if (n < 2 || !series.length) return '';
   const id = 'c' + (++chartSeq);
   const w = chartWidth();
-  const h = w < 500 ? 240 : 280;
-  const labelled = series.length <= 6;
+  const h = w < 500 ? 248 : 284;
   const endText = (s) => `${s.name} ${money(s.values[n - 1])}`;
-  const r = labelled ? Math.min(w * 0.42, Math.max(...series.map((s) => textWidth(endText(s)))) + 16) : 16;
+  const endW = Math.ceil(Math.max(...series.map((s) => textWidth(endText(s)))) + 22);
+  const labelled = series.length <= 6 && endW <= w * 0.34;
+  const r = labelled ? endW : 16;
   let lo = Math.min(0, ...series.flatMap((s) => s.values));
   let hi = Math.max(0, ...series.flatMap((s) => s.values));
   if (hi - lo < 100) { hi += 50; lo -= 50; }
   const step = niceStep(hi - lo);
   lo = Math.floor(lo / step) * step;
   hi = Math.ceil(hi / step) * step;
-  const pw = w - CH.l - r;
+  const pw = Math.max(100, w - CH.l - r);
   const ph = h - CH.t - CH.b;
   const x = (i) => CH.l + (i * pw) / (n - 1);
   const y = (v) => CH.t + ((hi - v) * ph) / (hi - lo);
+
   let grid = '';
   for (let v = lo; v <= hi + 1e-9; v += step) {
-    grid += `<line class="${v === 0 ? 'zero' : 'grid-line'}" x1="${CH.l}" x2="${CH.l + pw}" y1="${y(v)}" y2="${y(v)}"></line>
-      <text class="axis" x="${CH.l - 6}" y="${y(v) + 4}" text-anchor="end">${v === 0 ? '0' : money(v)}</text>`;
+    const isZero = Math.abs(v) < 1e-6;
+    const yy = y(v).toFixed(1);
+    grid += `<line class="${isZero ? 'zero' : 'grid-line'}" x1="${CH.l}" x2="${(CH.l + pw).toFixed(1)}" y1="${yy}" y2="${yy}"></line>
+      <text class="axis${isZero ? ' axis-zero' : ''}" x="${CH.l - 7}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${isZero ? '0' : money(Math.round(v))}</text>`;
   }
-  const every = Math.ceil(n / Math.max(3, Math.floor(pw / 56)));
-  let xt = '';
-  xLabels.forEach((lab, i) => {
-    if (i % every === 0 || (i === n - 1 && (n - 1) % every >= every / 2)) {
-      xt += `<text class="axis" x="${x(i)}" y="${h - 8}" text-anchor="middle">${esc(lab.short)}</text>`;
+
+  // X 軸刻度：單場把數採整齊間隔（1/2/5/10），末把距離夠寬就補標
+  const xTickIdx = [];
+  if (xLabels[0] && xLabels[0].short === '開始') {
+    const total = n - 1;
+    const maxTicks = Math.max(3, Math.floor(pw / 46));
+    const xStep = [1, 2, 5, 10, 20, 25, 50].find((s) => total / s <= maxTicks) || Math.ceil(total / maxTicks);
+    xTickIdx.push(0);
+    for (let i = xStep; i < total; i += xStep) xTickIdx.push(i);
+    if (total > 0) {
+      if (xTickIdx.length > 1 && x(total) - x(xTickIdx[xTickIdx.length - 1]) < 34) xTickIdx.pop();
+      xTickIdx.push(total);
     }
-  });
-  const lines = series.map((s) => `<polyline fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"
-      points="${s.values.map((v, i) => x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(' ')}"></polyline>
-    <circle cx="${x(n - 1)}" cy="${y(s.values[n - 1])}" r="4" fill="${s.color}" stroke="var(--surface)" stroke-width="2"></circle>`).join('');
-  // 線尾直接標名字，太擠時往上下推開
+  } else {
+    const every = Math.ceil(n / Math.max(3, Math.floor(pw / 56)));
+    xLabels.forEach((_, i) => {
+      if (i % every === 0 || (i === n - 1 && (n - 1) % every >= every / 2)) xTickIdx.push(i);
+    });
+  }
+  const xt = xTickIdx.map((i) => {
+    const xx = x(i).toFixed(1);
+    const anchor = i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle';
+    return `<line class="tick-mark" x1="${xx}" x2="${xx}" y1="${(CH.t + ph).toFixed(1)}" y2="${(CH.t + ph + 4).toFixed(1)}"></line>
+      <text class="axis" x="${xx}" y="${h - 7}" text-anchor="${anchor}">${esc(xLabels[i].short)}</text>`;
+  }).join('');
+
+  // 折線：由末位畫到首位，領先的線在最上層
+  const ordered = series.slice().sort((a, b) => a.values[n - 1] - b.values[n - 1]);
+  const lines = ordered.map((s) => {
+    const pts = s.values.map((v, i) => x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(' ');
+    const startDot = n === 2
+      ? `<circle cx="${x(0).toFixed(1)}" cy="${y(s.values[0]).toFixed(1)}" r="3.2" fill="var(--surface)" stroke="${s.color}" stroke-width="2"></circle>`
+      : '';
+    return `<polyline fill="none" stroke="${s.color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" points="${pts}"></polyline>
+      ${startDot}<circle cx="${x(n - 1).toFixed(1)}" cy="${y(s.values[n - 1]).toFixed(1)}" r="4" fill="${s.color}"></circle>`;
+  }).join('');
+
+  // 線尾直接標名字＋金額：群組質心防重疊＋導引細線＋窄螢幕安全裁切名字保留金額
   let ends = '';
   if (labelled) {
-    const pos = series.map((s) => ({ s, y: y(s.values[n - 1]) })).sort((a, b) => a.y - b.y);
-    for (let i = 1; i < pos.length; i++) if (pos[i].y - pos[i - 1].y < 16) pos[i].y = pos[i - 1].y + 16;
-    // 推到底超出圖框時，整組往上移
-    const over = pos.length ? pos[pos.length - 1].y - (h - CH.b) : 0;
-    if (over > 0) pos.forEach((p) => { p.y -= over; });
-    ends = pos.map((p) => `<text class="end-label" x="${x(n - 1) + 9}" y="${p.y + 4}">${esc(endText(p.s))}</text>`).join('');
+    const pos = resolveChartLabelY(
+      series.map((s) => ({ s, yRaw: y(s.values[n - 1]) })),
+      17,
+      CH.t + 7,
+      h - CH.b - 4
+    );
+    const endX = x(n - 1);
+    const labelX = endX + 13;
+    const availW = Math.max(40, w - labelX - 2);
+    ends = pos.map((p) => {
+      const valStr = money(p.s.values[n - 1]);
+      const fit = fitSvgEndLabel(p.s.name, valStr, availW);
+      const leader = Math.abs(p.y - p.yRaw) > 2.5
+        ? `<polyline class="end-leader" stroke="${p.s.color}" points="${(endX + 5).toFixed(1)},${p.yRaw.toFixed(1)} ${(endX + 8.5).toFixed(1)},${p.yRaw.toFixed(1)} ${(labelX - 2.5).toFixed(1)},${p.y.toFixed(1)}"></polyline>`
+        : '';
+      const namePart = fit.name ? `${esc(fit.name)} ` : '';
+      return `${leader}<text class="end-label" x="${labelX.toFixed(1)}" y="${(p.y + 4).toFixed(1)}" fill="${p.s.color}">${namePart}<tspan class="end-val" fill="var(--ink)">${esc(fit.valStr)}</tspan></text>`;
+    }).join('');
   }
+
+  const crossDots = series.map((s, idx) =>
+    `<circle class="cross-dot" id="${id}-d${idx}" cx="-10" cy="-10" r="4" fill="${s.color}" visibility="hidden"></circle>`
+  ).join('');
+
   charts[id] = { series, xLabels, n, pw, r, x, y, xName, w };
   const legend = series.length >= 2 && !labelled ? `<div class="legend">${series.map((s) =>
     `<span><span class="dot" style="background:${s.color}"></span>${esc(s.name)} <b class="num ${cls(s.values[n - 1])}">${money(s.values[n - 1])}</b></span>`).join('')}</div>` : '';
   return `<div class="chart">${legend}
     <svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" data-chart="${id}" role="img" aria-label="累計輸贏走勢圖">
-      ${grid}${xt}${lines}${ends}<line class="cross" id="${id}-x" y1="${CH.t}" y2="${CH.t + ph}" x1="-10" x2="-10"></line>
+      ${grid}${xt}${lines}${ends}<line class="cross" id="${id}-x" y1="${CH.t}" y2="${CH.t + ph}" x1="-10" x2="-10"></line>${crossDots}
     </svg><div class="tip" id="${id}-tip" hidden></div></div>`;
 }
 
@@ -1302,22 +1451,31 @@ function showTip(svg, clientX) {
   const rect = svg.getBoundingClientRect();
   const vx = ((clientX - rect.left) / rect.width) * c.w;
   const i = Math.max(0, Math.min(c.n - 1, Math.round(((vx - CH.l) * (c.n - 1)) / c.pw)));
+  const cx = c.x(i);
   const cross = document.getElementById(id + '-x');
-  cross.setAttribute('x1', c.x(i)); cross.setAttribute('x2', c.x(i));
+  cross.setAttribute('x1', cx); cross.setAttribute('x2', cx);
+  c.series.forEach((s, idx) => {
+    const dot = document.getElementById(`${id}-d${idx}`);
+    if (!dot) return;
+    dot.setAttribute('cx', cx);
+    dot.setAttribute('cy', c.y(s.values[i]));
+    dot.setAttribute('visibility', 'visible');
+  });
   const tip = document.getElementById(id + '-tip');
   const rows = c.series.slice().sort((a, b) => b.values[i] - a.values[i]).map((s) =>
-    `<div class="tip-row"><span><span class="dot" style="background:${s.color}"></span>${esc(s.name)}</span><b class="num">${money(s.values[i])}</b></div>`).join('');
-  tip.innerHTML = `<b>${esc(c.xLabels[i].long)}</b>${rows}`;
+    `<div class="tip-row"><span><span class="dot" style="background:${s.color}"></span>${esc(s.name)}</span><b class="num ${cls(s.values[i])}">${money(s.values[i])}</b></div>`).join('');
+  tip.innerHTML = `<b class="tip-head">${esc(c.xLabels[i].long)}</b>${rows}`;
   tip.hidden = false;
-  const px = (c.x(i) / c.w) * rect.width;
+  const px = (cx / c.w) * rect.width;
   const tw = tip.offsetWidth;
-  tip.style.left = Math.max(0, Math.min(rect.width - tw, px > rect.width / 2 ? px - tw - 12 : px + 12)) + 'px';
+  tip.style.left = Math.max(0, Math.min(Math.max(0, rect.width - tw), px > rect.width / 2 ? px - tw - 12 : px + 12)) + 'px';
   tip.style.top = (svg.offsetTop + 4) + 'px';
 }
 
 function hideTips() {
   document.querySelectorAll('.chart .tip').forEach((t) => { t.hidden = true; });
   document.querySelectorAll('.chart .cross').forEach((l) => { l.setAttribute('x1', -10); l.setAttribute('x2', -10); });
+  document.querySelectorAll('.chart .cross-dot').forEach((d) => { d.setAttribute('visibility', 'hidden'); });
 }
 
 // 螢幕寬度變了（例如 iPad 轉向）才重畫，捲動時網址列伸縮不算
@@ -2157,7 +2315,7 @@ document.addEventListener('submit', (ev) => {
 });
 
 // 加到主畫面的 App 會一直用舊的網頁，打開或切回來時看一下網站上的版本，不同就重新載入
-const APP_VERSION = '202701011927';
+const APP_VERSION = '202701012057';
 async function checkUpdate() {
   try {
     const res = await fetch('./?check=' + Date.now(), { cache: 'no-store' });
